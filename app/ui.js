@@ -19,6 +19,7 @@ import RFB from "../core/rfb.js";
 import WakeLockManager from './wakelock.js';
 import * as WebUtil from "./webutil.js";
 import { initFiles } from "./files.js";
+import { startStats, stopStats } from "./stats.js";
 
 const PAGE_TITLE = "noVNC";
 
@@ -194,6 +195,7 @@ const UI = {
         UI.initSetting('bell', 'on');
         UI.initSetting('view_only', false);
         UI.initSetting('show_dot', false);
+        UI.initSetting('show_stats', false);
         UI.initSetting('path', 'websockify');
         UI.initSetting('repeaterID', '');
         UI.initSetting('reconnect', false);
@@ -392,6 +394,8 @@ const UI = {
         UI.addSettingChangeHandler('view_only', UI.updateViewOnly);
         UI.addSettingChangeHandler('show_dot');
         UI.addSettingChangeHandler('show_dot', UI.updateShowDotCursor);
+        UI.addSettingChangeHandler('show_stats');
+        UI.addSettingChangeHandler('show_stats', UI.updateShowStats);
         UI.addSettingChangeHandler('keep_device_awake');
         UI.addSettingChangeHandler('keep_device_awake', UI.updateRequestWakelock);
         UI.addSettingChangeHandler('host');
@@ -1294,6 +1298,7 @@ const UI = {
 
     connectFinished(e) {
         UI.connected = true;
+        UI.updateShowStats();
         UI.inhibitReconnect = false;
 
         let msg;
@@ -1321,6 +1326,7 @@ const UI = {
         UI.connected = false;
 
         UI.rfb = undefined;
+        stopStats();
         UI.wakeLockManager.release();
 
         if (!e.detail.clean) {
@@ -1953,6 +1959,14 @@ const UI = {
             .catch(() => {
                 // Treat as unsupported
             });
+    },
+
+    updateShowStats() {
+        if (UI.connected && UI.getSetting('show_stats')) {
+            startStats(UI.rfb);
+        } else {
+            stopStats();
+        }
     },
 
     updateShowDotCursor() {

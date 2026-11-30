@@ -53,6 +53,7 @@ export default class Websock {
 
         this._rQi = 0;           // Receive queue index
         this._rQlen = 0;         // Next write position in the receive queue
+        this._bytesReceived = 0;
         this._rQbufferSize = 1024 * 1024 * 4; // Receive queue buffer size (4 MiB)
         // called in init: this._rQ = new Uint8Array(this._rQbufferSize);
         this._rQ = null; // Receive queue
@@ -92,6 +93,10 @@ export default class Websock {
         }
 
         return "unknown";
+    }
+
+    get bytesReceived() {
+        return this._bytesReceived;
     }
 
     // Receive queue
@@ -248,6 +253,7 @@ export default class Websock {
     init() {
         this._allocateBuffers();
         this._rQi = 0;
+        this._bytesReceived = 0;
         this._websocket = null;
     }
 
@@ -354,6 +360,7 @@ export default class Websock {
             this._rQi = 0;
         }
         const u8 = new Uint8Array(e.data);
+        this._bytesReceived += u8.length;
         if (u8.length > this._rQbufferSize - this._rQlen) {
             this._expandCompactRQ(u8.length);
         }

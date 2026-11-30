@@ -330,6 +330,13 @@
                             </li>
                             <li>
                                 <label>
+                                    <input id="noVNC_setting_show_stats" type="checkbox"
+                                           class="toggle">
+                                    Show statistics overlay
+                                </label>
+                            </li>
+                            <li>
+                                <label>
                                     <input id="noVNC_setting_keep_device_awake" type="checkbox"
                                             class="toggle">
                                     Keep client display awake while connected
@@ -354,7 +361,11 @@
             </div>
             </div>
 
-            <!-- Connection controls -->
+            <div id="noVNC_status"></div>
+
+    <!-- Statistics overlay -->
+    <div id="noVNC_stats" aria-hidden="true"></div>
+
             <input type="image" alt="Disconnect" src="app/images/disconnect.svg"
                 id="noVNC_disconnect_button" class="noVNC_button"
                 title="Disconnect">

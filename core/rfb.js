@@ -149,6 +149,12 @@ export default class RFB extends EventTargetMixin {
 
         this._supportsFence = false;
 
+        // Statistics
+        this._frames = 0;
+        this._latency = null;
+        this._pingCount = 0;
+        this._ping = null;
+
         this._supportsContinuousUpdates = false;
         this._enabledContinuousUpdates = false;
 
@@ -609,6 +615,24 @@ export default class RFB extends EventTargetMixin {
             default:
                 return this._fail("Unexpected QEMU audio operation " + operation);
         }
+    }
+
+    // Running totals, plus the latest round trip time in milliseconds
+    // (null if unknown)
+    get stats() {
+        return { frames: this._frames,
+                 bytesReceived: this._sock.bytesReceived,
+                 latency: this._latency };
+    }
+
+    // Measure the round trip time. Only works with servers that support
+    // the Fence extension.
+    ping() {
+        if (this._rfbConnectionState !== 'connected' ||
+            !this._supportsFence || this._ping !== null) { return; }
+        const payload = "noVNC-ping-" + (++this._pingCount);
+        this._ping = { payload, sent: performance.now() };
+        RFB.messages.clientFence(this._sock, (1<<31) >>> 0, payload);
     }
 
     getImageData() {
@@ -2611,6 +2635,11 @@ export default class RFB extends EventTargetMixin {
          */
 
         if (!(flags & (1<<31))) {
+            if (this._ping !== null && payload === this._ping.payload) {
+                this._latency = performance.now() - this._ping.sent;
+                this._ping = null;
+                return true;
+            }
             return this._fail("Unexpected fence response");
         }
 
@@ -2755,6 +2784,7 @@ export default class RFB extends EventTargetMixin {
         }
 
         this._display.flip();
+        this._frames++;
 
         return true;  // We finished this FBU
     }
