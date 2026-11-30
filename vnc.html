@@ -188,6 +188,40 @@
             </div>
             </div>
 
+            <!-- Audio (only shown if the server supports it) -->
+            <input type="image" alt="Audio" src="app/images/audio.svg"
+                id="noVNC_audio_button" class="noVNC_button noVNC_hidden"
+                title="Toggle audio" aria-pressed="false">
+
+            <!-- File transfer -->
+            <input type="image" alt="Files" src="app/images/files.svg"
+                id="noVNC_files_button" class="noVNC_button"
+                title="Files">
+            <div class="noVNC_crosscenter">
+            <div id="noVNC_files" class="noVNC_panel">
+                <div class="noVNC_heading">
+                    <img alt="" src="app/images/files.svg"> Files
+                </div>
+                <ul>
+                    <li>
+                        <label for="noVNC_files_url">File server URL:</label>
+                        <input id="noVNC_files_url" type="url">
+                    </li>
+                    <li>
+                        <label for="noVNC_files_token">Access token:</label>
+                        <input id="noVNC_files_token" type="password" autocomplete="off">
+                    </li>
+                    <li><input id="noVNC_files_connect" type="button" value="List files"></li>
+                    <li>
+                        <label for="noVNC_files_upload">Upload:</label>
+                        <input id="noVNC_files_upload" type="file" multiple>
+                    </li>
+                </ul>
+                <p id="noVNC_files_status" role="status"></p>
+                <ul id="noVNC_files_list"></ul>
+            </div>
+            </div>
+
             <!-- Toggle fullscreen -->
             <input type="image" alt="Full screen" src="app/images/fullscreen.svg"
                 id="noVNC_fullscreen_button" class="noVNC_button noVNC_hidden"

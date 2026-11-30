@@ -769,6 +769,30 @@ html {
 }
 
 /* Clipboard */
+#noVNC_files_url,
+#noVNC_files_token {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+}
+#noVNC_files ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+#noVNC_files_status {
+  max-width: 300px;
+  overflow-wrap: anywhere;
+}
+#noVNC_files_list {
+  max-height: 200px;
+  max-width: 300px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+:root:not(.noVNC_connected) #noVNC_files_button {
+  display: none;
+}
 :root:not(.noVNC_connected) #noVNC_clipboard_button {
     display: none;
 }

@@ -16,6 +16,7 @@ import { setCapture } from './util/events.js';
 import EventTargetMixin from './util/eventtarget.js';
 import Display from "./display.js";
 import AsyncClipboard from "./clipboard.js";
+import PCMPlayer from "./audio.js";
 import Inflator from "./inflator.js";
 import Deflator from "./deflator.js";
 import Keyboard from "./input/keyboard.js";
@@ -73,6 +74,10 @@ const securityTypeUnixLogon         = 129;
 const securityTypePlain             = 256;
 
 // Extended clipboard pseudo-encoding formats
+// Largest clipboard message we will send. Some servers (e.g. libvncserver
+// and QEMU) drop the connection for anything above 1 MiB.
+const maxClipboardLength = 1024 * 1024;
+
 const extendedClipboardFormatText   = 1;
 /*eslint-disable no-unused-vars */
 const extendedClipboardFormatRtf    = 1 << 1;
@@ -166,6 +171,7 @@ export default class RFB extends EventTargetMixin {
         this._display = null;           // Display object
         this._flushing = false;         // Display flushing state
         this._asyncClipboard = null;    // Async clipboard object
+        this._audioPlayer = null;
         this._keyboard = null;          // Keyboard input handler object
         this._gestures = null;          // Gesture input handler object
         this._resizeObserver = null;    // Resize observer object
@@ -507,6 +513,17 @@ export default class RFB extends EventTargetMixin {
     clipboardPasteFrom(text) {
         if (this._rfbConnectionState !== 'connected' || this._viewOnly) { return; }
 
+        // Every character is at least one byte on the wire
+        if (text.length > maxClipboardLength) {
+            Log.Warn("Clipboard text too large to send (" + text.length + " characters)");
+            // Don't let the server fetch older, now stale, text
+            this._clipboardText = null;
+            this.dispatchEvent(new CustomEvent(
+                "clipboardtoolarge",
+                { detail: { length: text.length, limit: maxClipboardLength } }));
+            return;
+        }
+
         if (this._clipboardServerCapabilitiesFormats[extendedClipboardFormatText] &&
             this._clipboardServerCapabilitiesActions[extendedClipboardActionNotify]) {
 
@@ -537,6 +554,60 @@ export default class RFB extends EventTargetMixin {
             }
 
             RFB.messages.clientCutText(this._sock, data);
+        }
+    }
+
+    // Must be called from a user gesture, or the browser may keep
+    // audio muted
+    enableAudio() {
+        if (this._rfbConnectionState !== 'connected' ||
+            !this._capabilities.audio || this._audioPlayer) { return; }
+        this._audioPlayer = new PCMPlayer(44100, 2);
+        this._audioPlayer.resume();
+        RFB.messages.qemuAudioFormat(this._sock, 3 /* S16 */, 2, 44100);
+        RFB.messages.qemuAudioEnable(this._sock, true);
+    }
+
+    disableAudio() {
+        if (!this._audioPlayer) { return; }
+        if (this._rfbConnectionState === 'connected') {
+            RFB.messages.qemuAudioEnable(this._sock, false);
+        }
+        this._closeAudio();
+    }
+
+    _closeAudio() {
+        if (!this._audioPlayer) { return; }
+        this._audioPlayer.close();
+        this._audioPlayer = null;
+    }
+
+    _handleQEMUServerMsg() {
+        if (this._sock.rQwait("QEMU message header", 3, 1)) { return false; }
+        const subType = this._sock.rQshift8();
+        const operation = this._sock.rQshift16();
+
+        if (subType !== 1) {
+            return this._fail("Unexpected QEMU message (subtype " + subType + ")");
+        }
+
+        switch (operation) {
+            case 0: // Stream end
+            case 1: // Stream begin
+                return true;
+            case 2: { // Data
+                if (this._sock.rQwait("QEMU audio length", 4, 4)) { return false; }
+                const length = this._sock.rQshift32();
+                if (this._sock.rQwait("QEMU audio data", length, 8)) { return false; }
+                const data = this._sock.rQshiftBytes(length, false);
+                // Data may still be in flight after disabling
+                if (this._audioPlayer) {
+                    this._audioPlayer.play(data);
+                }
+                return true;
+            }
+            default:
+                return this._fail("Unexpected QEMU audio operation " + operation);
         }
     }
 
@@ -613,6 +684,7 @@ export default class RFB extends EventTargetMixin {
     }
 
     _disconnect() {
+        this._closeAudio();
         Log.Debug(">> RFB.disconnect");
         this._cursor.detach();
         this._canvas.removeEventListener("gesturestart", this._eventHandlers.handleGesture);
@@ -2263,6 +2335,7 @@ export default class RFB extends EventTargetMixin {
         encs.push(encodings.pseudoEncodingLastRect);
         encs.push(encodings.pseudoEncodingQEMUExtendedKeyEvent);
         encs.push(encodings.pseudoEncodingQEMULedEvent);
+        encs.push(encodings.pseudoEncodingQEMUAudio);
         encs.push(encodings.pseudoEncodingExtendedDesktopSize);
         encs.push(encodings.pseudoEncodingXvp);
         encs.push(encodings.pseudoEncodingFence);
@@ -2415,7 +2488,12 @@ export default class RFB extends EventTargetMixin {
                     this._clipboardServerCapabilitiesActions[extendedClipboardActionProvide]) {
 
                     if (formats & extendedClipboardFormatText) {
-                        RFB.messages.extendedClipboardProvide(this._sock, [extendedClipboardFormatText], [this._clipboardText]);
+                        const length = this._clipboardText.length;
+                        if (!RFB.messages.extendedClipboardProvide(this._sock, [extendedClipboardFormatText], [this._clipboardText])) {
+                            this.dispatchEvent(new CustomEvent(
+                                "clipboardtoolarge",
+                                { detail: { length, limit: maxClipboardLength } }));
+                        }
                     }
                 }
 
@@ -2622,6 +2700,9 @@ export default class RFB extends EventTargetMixin {
             case 250:  // XVP
                 return this._handleXvpMsg();
 
+            case 255:  // QEMU
+                return this._handleQEMUServerMsg();
+
             default:
                 this._fail("Unexpected server message (type " + msgType + ")");
                 Log.Debug("sock.rQpeekBytes(30): " + this._sock.rQpeekBytes(30));
@@ -2689,6 +2770,10 @@ export default class RFB extends EventTargetMixin {
 
             case encodings.pseudoEncodingCursor:
                 return this._handleCursor();
+
+            case encodings.pseudoEncodingQEMUAudio:
+                this._setCapability("audio", true);
+                return true;
 
             case encodings.pseudoEncodingQEMUExtendedKeyEvent:
                 this._qemuExtKeyEventSupported = true;
@@ -3217,7 +3302,13 @@ RFB.messages = {
                                                            formats));
         data.set(deflatedData, 4);
 
+        if (data.length > maxClipboardLength) {
+            Log.Warn("Compressed clipboard too large to send");
+            return false;
+        }
+
         RFB.messages.clientCutText(sock, data, true);
+        return true;
     },
 
     extendedClipboardNotify(sock, formats) {
@@ -3253,6 +3344,23 @@ RFB.messages = {
         }
 
         RFB.messages.clientCutText(sock, data, true);
+    },
+
+    qemuAudioEnable(sock, enable) {
+        sock.sQpush8(255); // msg-type: QEMU
+        sock.sQpush8(1);   // submessage-type: audio
+        sock.sQpush16(enable ? 0 : 1);
+        sock.flush();
+    },
+
+    qemuAudioFormat(sock, sampleFormat, channels, frequency) {
+        sock.sQpush8(255);
+        sock.sQpush8(1);
+        sock.sQpush16(2);  // operation: set format
+        sock.sQpush8(sampleFormat);
+        sock.sQpush8(channels);
+        sock.sQpush32(frequency);
+        sock.flush();
     },
 
     clientCutText(sock, data, extended = false) {

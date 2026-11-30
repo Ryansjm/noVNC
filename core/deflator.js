@@ -8,6 +8,7 @@
 
 import { deflateInit, deflate } from "../vendor/pako/lib/zlib/deflate.js";
 import { Z_FULL_FLUSH, Z_DEFAULT_COMPRESSION } from "../vendor/pako/lib/zlib/deflate.js";
+import { Z_BUF_ERROR } from "../vendor/pako/lib/zlib/deflate.js";
 import ZStream from "../vendor/pako/lib/zlib/zstream.js";
 
 export default class Deflator {
@@ -36,7 +37,9 @@ export default class Deflator {
             throw new Error("zlib deflate failed");
         }
 
-        if (this.strm.avail_in > 0) {
+        // A full output buffer means there may be more pending output,
+        // even if all input has been consumed
+        if (this.strm.avail_in > 0 || this.strm.avail_out === 0) {
             // Read chunks until done
 
             let chunks = [outData];
@@ -50,14 +53,15 @@ export default class Deflator {
 
                 lastRet = deflate(this.strm, Z_FULL_FLUSH);
 
-                if (lastRet < 0) {
+                // Z_BUF_ERROR just means there was nothing left to flush
+                if (lastRet < 0 && lastRet !== Z_BUF_ERROR) {
                     throw new Error("zlib deflate failed");
                 }
 
                 let chunk = new Uint8Array(this.strm.output.buffer, 0, this.strm.next_out);
                 totalLen += chunk.length;
                 chunks.push(chunk);
-            } while (this.strm.avail_in > 0);
+            } while (this.strm.avail_in > 0 || this.strm.avail_out === 0);
 
             // Combine chunks into a single data
 

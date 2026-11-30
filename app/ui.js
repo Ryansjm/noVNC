@@ -18,6 +18,7 @@ import Keyboard from "../core/input/keyboard.js";
 import RFB from "../core/rfb.js";
 import WakeLockManager from './wakelock.js';
 import * as WebUtil from "./webutil.js";
+import { initFiles } from "./files.js";
 
 const PAGE_TITLE = "noVNC";
 
@@ -128,6 +129,8 @@ const UI = {
         UI.addMachineHandlers();
         UI.addConnectionControlHandlers();
         UI.addClipboardHandlers();
+        UI.addAudioHandlers();
+        UI.addFilesHandlers();
         UI.addSettingsHandlers();
         document.getElementById("noVNC_status")
             .addEventListener('click', UI.hideStatus);
@@ -347,6 +350,17 @@ const UI = {
             .addEventListener('click', UI.toggleClipboardPanel);
         document.getElementById("noVNC_clipboard_text")
             .addEventListener('change', UI.clipboardSend);
+    },
+
+    addAudioHandlers() {
+        document.getElementById("noVNC_audio_button")
+            .addEventListener('click', UI.toggleAudio);
+    },
+
+    addFilesHandlers() {
+        document.getElementById("noVNC_files_button")
+            .addEventListener('click', UI.toggleFilesPanel);
+        initFiles("http://localhost:6081");
     },
 
     // Add a call to save settings when the element changes,
@@ -940,6 +954,7 @@ const UI = {
  * ------v------*/
 
     closeAllPanels() {
+        UI.closeFilesPanel();
         UI.closeSettingsPanel();
         UI.closePowerPanel();
         UI.closeClipboardPanel();
@@ -1044,6 +1059,57 @@ const UI = {
  * ==============
  *   CLIPBOARD
  * ------v------*/
+
+    setAudioState(on) {
+        UI.audioOn = on;
+        const button = document.getElementById('noVNC_audio_button');
+        button.classList.toggle("noVNC_selected", on);
+        button.setAttribute("aria-pressed", String(on));
+    },
+
+    toggleAudio() {
+        if (UI.audioOn) {
+            UI.rfb.disableAudio();
+        } else {
+            UI.rfb.enableAudio();
+        }
+        UI.setAudioState(!UI.audioOn);
+    },
+
+    updateAudioButton() {
+        const available = UI.connected && !!UI.rfb.capabilities.audio;
+        document.getElementById('noVNC_audio_button')
+            .classList.toggle("noVNC_hidden", !available);
+    },
+
+    openFilesPanel() {
+        UI.closeAllPanels();
+        UI.openControlbar();
+        document.getElementById('noVNC_files')
+            .classList.add("noVNC_open");
+        document.getElementById('noVNC_files_button')
+            .classList.add("noVNC_selected");
+    },
+
+    closeFilesPanel() {
+        document.getElementById('noVNC_files')
+            .classList.remove("noVNC_open");
+        document.getElementById('noVNC_files_button')
+            .classList.remove("noVNC_selected");
+    },
+
+    toggleFilesPanel() {
+        if (document.getElementById('noVNC_files')
+            .classList.contains("noVNC_open")) {
+            UI.closeFilesPanel();
+        } else {
+            UI.openFilesPanel();
+        }
+    },
+
+    clipboardTooLarge() {
+        UI.showStatus(_("Clipboard text is too large to send"), 'warn', 5000);
+    },
 
     openClipboardPanel() {
         UI.closeAllPanels();
@@ -1173,6 +1239,9 @@ const UI = {
         UI.rfb.addEventListener("securityfailure", UI.securityFailed);
         UI.rfb.addEventListener("clippingviewport", UI.updateViewDrag);
         UI.rfb.addEventListener("capabilities", UI.updatePowerButton);
+        UI.rfb.addEventListener("capabilities", UI.updateAudioButton);
+        UI.rfb.addEventListener("clipboardtoolarge", UI.clipboardTooLarge);
+        UI.setAudioState(false);
         UI.rfb.addEventListener("clipboard", UI.clipboardReceive);
         UI.rfb.addEventListener("bell", UI.bell);
         UI.rfb.addEventListener("desktopname", UI.updateDesktopName);
