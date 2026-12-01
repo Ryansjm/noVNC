@@ -17,6 +17,7 @@ import EventTargetMixin from './util/eventtarget.js';
 import Display from "./display.js";
 import AsyncClipboard from "./clipboard.js";
 import PCMPlayer from "./audio.js";
+import Microphone from "./mic.js";
 import Inflator from "./inflator.js";
 import Deflator from "./deflator.js";
 import Keyboard from "./input/keyboard.js";
@@ -178,6 +179,7 @@ export default class RFB extends EventTargetMixin {
         this._flushing = false;         // Display flushing state
         this._asyncClipboard = null;    // Async clipboard object
         this._audioPlayer = null;
+        this._microphone = null;
         this._keyboard = null;          // Keyboard input handler object
         this._gestures = null;          // Gesture input handler object
         this._resizeObserver = null;    // Resize observer object
@@ -327,6 +329,9 @@ export default class RFB extends EventTargetMixin {
     get viewOnly() { return this._viewOnly; }
     set viewOnly(viewOnly) {
         this._viewOnly = viewOnly;
+        if (viewOnly) {
+            this._microphoneStopped();
+        }
 
         if (this._rfbConnectionState === "connecting" ||
             this._rfbConnectionState === "connected") {
@@ -590,10 +595,69 @@ export default class RFB extends EventTargetMixin {
         this._audioPlayer = null;
     }
 
+    // Must be called from a user gesture. Resolves once the microphone
+    // is live; rejects if the browser can't or won't give access.
+    async enableMicrophone() {
+        if (this._rfbConnectionState !== 'connected' || this._viewOnly ||
+            !this._capabilities.microphone || this._microphone) { return; }
+        const microphone = new Microphone();
+        this._microphone = microphone;
+        try {
+            await microphone.start();
+        } catch (error) {
+            // Nobody cares if it was already turned off again
+            if (this._microphone !== microphone) { return; }
+            this._microphone = null;
+            throw error;
+        }
+        // Turned off, or disconnected, while waiting for permission
+        if (this._microphone !== microphone) {
+            microphone.close();
+            return;
+        }
+        RFB.messages.microphone(this._sock, 0);
+        microphone.onchunk = (data) => {
+            if (this._viewOnly) {
+                this._microphoneStopped();
+            } else if ((this._sock._websocket?.bufferedAmount || 0) < 65536) {
+                // Drop audio rather than delay input on a slow link
+                RFB.messages.microphone(this._sock, 2, data);
+            }
+        };
+        microphone.onended = () => this._microphoneStopped();
+    }
+
+    disableMicrophone() {
+        if (!this._microphone) { return; }
+        if (this._rfbConnectionState === 'connected') {
+            RFB.messages.microphone(this._sock, 1);
+        }
+        this._closeMicrophone();
+    }
+
+    _closeMicrophone() {
+        if (!this._microphone) { return; }
+        this._microphone.close();
+        this._microphone = null;
+    }
+
+    // The microphone stopped without the application asking for it
+    _microphoneStopped() {
+        if (!this._microphone) { return; }
+        this.disableMicrophone();
+        this.dispatchEvent(new CustomEvent("microphonestopped"));
+    }
+
     _handleQEMUServerMsg() {
         if (this._sock.rQwait("QEMU message header", 3, 1)) { return false; }
         const subType = this._sock.rQshift8();
         const operation = this._sock.rQshift16();
+
+        if (subType === 77 && operation === 0 &&
+            this._capabilities.microphone) {
+            this._microphoneStopped();
+            return true;
+        }
 
         if (subType !== 1) {
             return this._fail("Unexpected QEMU message (subtype " + subType + ")");
@@ -711,6 +775,7 @@ export default class RFB extends EventTargetMixin {
 
     _disconnect() {
         this._closeAudio();
+        this._closeMicrophone();
         Log.Debug(">> RFB.disconnect");
         this._cursor.detach();
         this._canvas.removeEventListener("gesturestart", this._eventHandlers.handleGesture);
@@ -2362,6 +2427,7 @@ export default class RFB extends EventTargetMixin {
         encs.push(encodings.pseudoEncodingQEMUExtendedKeyEvent);
         encs.push(encodings.pseudoEncodingQEMULedEvent);
         encs.push(encodings.pseudoEncodingQEMUAudio);
+        encs.push(encodings.pseudoEncodingNoVNCMicrophone);
         encs.push(encodings.pseudoEncodingExtendedDesktopSize);
         encs.push(encodings.pseudoEncodingXvp);
         encs.push(encodings.pseudoEncodingFence);
@@ -2802,6 +2868,10 @@ export default class RFB extends EventTargetMixin {
 
             case encodings.pseudoEncodingCursor:
                 return this._handleCursor();
+
+            case encodings.pseudoEncodingNoVNCMicrophone:
+                this._setCapability("microphone", true);
+                return true;
 
             case encodings.pseudoEncodingQEMUAudio:
                 this._setCapability("audio", true);
@@ -3376,6 +3446,18 @@ RFB.messages = {
         }
 
         RFB.messages.clientCutText(sock, data, true);
+    },
+
+    // operation: 0 start, 1 stop, 2 data
+    microphone(sock, operation, data) {
+        sock.sQpush8(255);
+        sock.sQpush8(77);
+        sock.sQpush16(operation);
+        if (data) {
+            sock.sQpush32(data.length);
+            sock.sQpushBytes(data);
+        }
+        sock.flush();
     },
 
     qemuAudioEnable(sock, enable) {

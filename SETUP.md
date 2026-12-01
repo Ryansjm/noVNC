@@ -20,6 +20,9 @@ noVNC, from this branch:
 Open http://localhost:6080/vnc.html. In the Files panel, paste the token that
 x11vnc printed. The URL is filled in already (port 6081 on the same host name).
 
+For the microphone, add `-novnc_mic` to the x11vnc command, then click the
+microphone button in noVNC and select the input `novnc_mic` on the desktop.
+
 With another VNC server, run the helper yourself on that machine:
 
     NOVNC_FILE_TOKEN=... python3 utils/file_server.py --clipboard ~/shared

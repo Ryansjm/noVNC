@@ -2,7 +2,8 @@
 
 | Feature | Needs |
 |---|---|
-| Audio, with three quality levels (desktop to browser only) | QEMU with VNC audio, or x11vnc `novnc-features` with `-novnc_audio` |
+| Audio, with three quality levels (desktop to browser) | QEMU with VNC audio, or x11vnc `novnc-features` with `-novnc_audio` |
+| Microphone (browser to desktop), HTTPS or localhost only | x11vnc `novnc-features` with `-novnc_mic` |
 | File upload and download | the helper, `utils/file_server.py` |
 | Clipboard: any Unicode text and PNG images, using panel buttons | the helper with `--clipboard`, plus `xclip` |
 | Automatic text clipboard | any VNC server with clipboard support; see limits below |

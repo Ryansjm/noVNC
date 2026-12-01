@@ -132,6 +132,7 @@ const UI = {
         UI.addClipboardHandlers();
         UI.addAudioHandlers();
         UI.addFilesHandlers();
+        UI.addMicrophoneHandlers();
         UI.addSettingsHandlers();
         document.getElementById("noVNC_status")
             .addEventListener('click', UI.hideStatus);
@@ -358,6 +359,11 @@ const UI = {
     addAudioHandlers() {
         document.getElementById("noVNC_audio_button")
             .addEventListener('click', UI.toggleAudio);
+    },
+
+    addMicrophoneHandlers() {
+        document.getElementById("noVNC_mic_button")
+            .addEventListener('click', UI.toggleMicrophone);
     },
 
     addFilesHandlers() {
@@ -1087,6 +1093,46 @@ const UI = {
         UI.setAudioState(!UI.audioOn);
     },
 
+    setMicrophoneState(on) {
+        UI.microphoneOn = on;
+        const button = document.getElementById('noVNC_mic_button');
+        button.classList.toggle("noVNC_selected", on);
+        button.setAttribute("aria-pressed", String(on));
+        button.title = on ? _("Microphone (on)") : _("Microphone (off)");
+    },
+
+    async toggleMicrophone() {
+        const rfb = UI.rfb;
+        if (UI.microphoneOn) {
+            rfb.disableMicrophone();
+            UI.setMicrophoneState(false);
+            return;
+        }
+        UI.setMicrophoneState(true);
+        try {
+            await rfb.enableMicrophone();
+        } catch (error) {
+            Log.Warn("Microphone: " + error);
+            if (UI.rfb === rfb) {
+                UI.setMicrophoneState(false);
+                UI.showStatus(_("Could not use the microphone: ") +
+                              error.message, 'error');
+            }
+        }
+    },
+
+    microphoneStopped() {
+        UI.setMicrophoneState(false);
+        UI.showStatus(_("The microphone was turned off"), 'warn');
+    },
+
+    updateMicrophoneButton() {
+        const available = UI.connected && !!UI.rfb.capabilities.microphone &&
+            !UI.rfb.viewOnly;
+        document.getElementById('noVNC_mic_button')
+            .classList.toggle("noVNC_hidden", !available);
+    },
+
     updateAudioButton() {
         const available = UI.connected && !!UI.rfb.capabilities.audio;
         document.getElementById('noVNC_audio_button')
@@ -1253,6 +1299,9 @@ const UI = {
         UI.rfb.addEventListener("capabilities", UI.updateAudioButton);
         UI.rfb.addEventListener("clipboardtoolarge", UI.clipboardTooLarge);
         UI.setAudioState(false);
+        UI.rfb.addEventListener("capabilities", UI.updateMicrophoneButton);
+        UI.rfb.addEventListener("microphonestopped", UI.microphoneStopped);
+        UI.setMicrophoneState(false);
         UI.rfb.addEventListener("clipboard", UI.clipboardReceive);
         UI.rfb.addEventListener("bell", UI.bell);
         UI.rfb.addEventListener("desktopname", UI.updateDesktopName);
@@ -1922,6 +1971,7 @@ const UI = {
     updateViewOnly() {
         if (!UI.rfb) return;
         UI.rfb.viewOnly = UI.getSetting('view_only');
+        UI.updateMicrophoneButton();
 
         UI.updateBeforeUnload();
 
