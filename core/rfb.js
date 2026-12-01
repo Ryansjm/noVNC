@@ -565,12 +565,14 @@ export default class RFB extends EventTargetMixin {
 
     // Must be called from a user gesture, or the browser may keep
     // audio muted
-    enableAudio() {
+    // Lower rates or mono save bandwidth. The audio is uncompressed.
+    enableAudio(sampleRate = 44100, channels = 2) {
         if (this._rfbConnectionState !== 'connected' ||
             !this._capabilities.audio || this._audioPlayer) { return; }
-        this._audioPlayer = new PCMPlayer(44100, 2);
+        this._audioPlayer = new PCMPlayer(sampleRate, channels);
         this._audioPlayer.resume();
-        RFB.messages.qemuAudioFormat(this._sock, 3 /* S16 */, 2, 44100);
+        RFB.messages.qemuAudioFormat(this._sock, 3 /* S16 */, channels,
+                                     sampleRate);
         RFB.messages.qemuAudioEnable(this._sock, true);
     }
 

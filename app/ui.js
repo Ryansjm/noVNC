@@ -196,6 +196,7 @@ const UI = {
         UI.initSetting('view_only', false);
         UI.initSetting('show_dot', false);
         UI.initSetting('show_stats', false);
+        UI.initSetting('audio_quality', '44100x2');
         UI.initSetting('path', 'websockify');
         UI.initSetting('repeaterID', '');
         UI.initSetting('reconnect', false);
@@ -362,7 +363,9 @@ const UI = {
     addFilesHandlers() {
         document.getElementById("noVNC_files_button")
             .addEventListener('click', UI.toggleFilesPanel);
-        initFiles("http://localhost:6081");
+        // The helper normally runs next to the noVNC web server
+        initFiles("http://" + (window.location.hostname || "localhost") +
+                  ":6081");
     },
 
     // Add a call to save settings when the element changes,
@@ -394,6 +397,8 @@ const UI = {
         UI.addSettingChangeHandler('view_only', UI.updateViewOnly);
         UI.addSettingChangeHandler('show_dot');
         UI.addSettingChangeHandler('show_dot', UI.updateShowDotCursor);
+        UI.addSettingChangeHandler('audio_quality');
+        UI.addSettingChangeHandler('audio_quality', UI.updateAudioQuality);
         UI.addSettingChangeHandler('show_stats');
         UI.addSettingChangeHandler('show_stats', UI.updateShowStats);
         UI.addSettingChangeHandler('keep_device_awake');
@@ -1075,7 +1080,9 @@ const UI = {
         if (UI.audioOn) {
             UI.rfb.disableAudio();
         } else {
-            UI.rfb.enableAudio();
+            const [rate, channels] =
+                String(UI.getSetting('audio_quality')).split('x').map(Number);
+            UI.rfb.enableAudio(rate, channels);
         }
         UI.setAudioState(!UI.audioOn);
     },
@@ -1959,6 +1966,14 @@ const UI = {
             .catch(() => {
                 // Treat as unsupported
             });
+    },
+
+    updateAudioQuality() {
+        // Restart a running stream so the new format applies
+        if (UI.connected && UI.audioOn) {
+            UI.toggleAudio();
+            UI.toggleAudio();
+        }
     },
 
     updateShowStats() {

@@ -1,22 +1,20 @@
-# Enhanced Features (this fork)
+# Features in the `audio-files-clipboard` branch
 
-This branch adds practical extensions on top of upstream noVNC.
+| Feature | Needs |
+|---|---|
+| Audio, with three quality levels (desktop to browser only) | QEMU with VNC audio, or x11vnc `novnc-features` with `-novnc_audio` |
+| File upload and download | the helper, `utils/file_server.py` |
+| Clipboard: any Unicode text and PNG images, using panel buttons | the helper with `--clipboard`, plus `xclip` |
+| Automatic text clipboard | any VNC server with clipboard support; see limits below |
+| Statistics overlay | lag needs a server with Fence support |
+| No more oversized clipboard messages (over 1 MiB are not sent) | nothing |
 
-## File Transfer Panel
-- New Files button in the control bar.
-- Upload / list / download against a simple HTTP file server (see `utils/file_server.py`).
-- Requires a companion file server process (token-authenticated).
-- Works best when paired with the matching `novnc-file-server` helper from the x11vnc fork.
+Automatic clipboard sync is text only, and with x11vnc only Latin-1 characters
+survive. Images are **not** synced automatically.
 
-## Audio
-- UI button is present and shows when the server advertises audio support.
-- **Still incomplete.** Real RFB / PulseAudio / PipeWire capture + encoding on the server side is not finished.
-- Current state: client-side toggle + sounds assets exist. Do not pretend full bidirectional audio works yet.
+Browsers only allow clipboard access in secure contexts (HTTPS or localhost)
+and may ask for permission. If copying is blocked, the panel offers the text in
+its box, or a link to save the text or image.
 
-## Clipboard
-- Text clipboard is improved over stock in many cases.
-- Binary / image clipboard (PNG etc.) remains flaky on a lot of setups, same as upstream.
-- Both-way reliability still needs work, especially under high latency or when the server uses certain encodings.
-
-## Integration with x11vnc fork
-See `SETUP.md` for the exact flags and docker-compose example that make the file panel work out of the box with the companion x11vnc branch.
+Setup: SETUP.md. Test coverage:
+https://github.com/Ryansjm/x11vnc/blob/novnc-features/FEATURES.md#tested

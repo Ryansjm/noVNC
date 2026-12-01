@@ -798,6 +798,23 @@ html {
   margin: 0;
   padding: 0;
 }
+#noVNC_clip_text {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+}
+#noVNC_clip_preview {
+  display: block;
+  max-width: 300px;
+  max-height: 150px;
+}
+#noVNC_clip_preview[hidden] {
+  display: none;
+}
+#noVNC_files {
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+}
 #noVNC_files_status {
   max-width: 300px;
   overflow-wrap: anywhere;

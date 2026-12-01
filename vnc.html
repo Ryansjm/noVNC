@@ -218,6 +218,19 @@
                     </li>
                 </ul>
                 <p id="noVNC_files_status" role="status"></p>
+                <ul>
+                    <li>
+                        <label for="noVNC_clip_text">Remote clipboard (any text, or paste a PNG image here):</label>
+                        <textarea id="noVNC_clip_text" rows="3"></textarea>
+                    </li>
+                    <li>
+                        <input id="noVNC_clip_send" type="button" value="Send text">
+                        <input id="noVNC_clip_get_text" type="button" value="Get text">
+                        <input id="noVNC_clip_get_image" type="button" value="Get image">
+                    </li>
+                </ul>
+                <img id="noVNC_clip_preview" alt="Remote clipboard image" hidden>
+                <a id="noVNC_clip_save" hidden>Save to a file</a>
                 <ul id="noVNC_files_list"></ul>
             </div>
             </div>
@@ -327,6 +340,14 @@
                                            class="toggle">
                                     Show dot when no cursor
                                 </label>
+                            </li>
+                            <li>
+                                <label for="noVNC_setting_audio_quality">Audio quality:</label>
+                                <select id="noVNC_setting_audio_quality" name="vncAudioQuality">
+                                    <option value="44100x2">High (1.4 Mbit/s)</option>
+                                    <option value="22050x2">Medium (0.7 Mbit/s)</option>
+                                    <option value="22050x1">Low (0.35 Mbit/s)</option>
+                                </select>
                             </li>
                             <li>
                                 <label>
