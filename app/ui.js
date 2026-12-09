@@ -123,6 +123,46 @@ const UI = {
 
         UI.initFullscreen();
 
+        // Small, read-only bridge for browser-side integrations. The capture
+        // is cropped to the portion of the noVNC canvas actually visible in
+        // the viewport; it does not invoke a screenshot utility on the host.
+        window.noVNCAI = {
+            isConnected: () => !!UI.rfb && UI.connected,
+            captureViewport: () => new Promise((resolve, reject) => {
+                if (!UI.rfb || !UI.connected) {
+                    reject(new Error("The VNC desktop is not connected."));
+                    return;
+                }
+                const source = document.querySelector('#noVNC_container canvas');
+                const viewport = document.getElementById('noVNC_container');
+                if (!source || !viewport || !source.width || !source.height) {
+                    reject(new Error("The noVNC display canvas is not ready."));
+                    return;
+                }
+                const sourceRect = source.getBoundingClientRect();
+                const viewRect = viewport.getBoundingClientRect();
+                const left = Math.max(sourceRect.left, viewRect.left);
+                const top = Math.max(sourceRect.top, viewRect.top);
+                const right = Math.min(sourceRect.right, viewRect.right);
+                const bottom = Math.min(sourceRect.bottom, viewRect.bottom);
+                if (right <= left || bottom <= top) {
+                    reject(new Error("The remote desktop is not currently visible."));
+                    return;
+                }
+                const sx = (left - sourceRect.left) * source.width / sourceRect.width;
+                const sy = (top - sourceRect.top) * source.height / sourceRect.height;
+                const sw = (right - left) * source.width / sourceRect.width;
+                const sh = (bottom - top) * source.height / sourceRect.height;
+                const output = document.createElement('canvas');
+                const scale = Math.min(window.devicePixelRatio || 1, 2);
+                output.width = Math.max(1, Math.round((right - left) * scale));
+                output.height = Math.max(1, Math.round((bottom - top) * scale));
+                const context = output.getContext('2d');
+                context.drawImage(source, sx, sy, sw, sh, 0, 0, output.width, output.height);
+                output.toBlob(blob => (blob ? resolve(blob) : reject(new Error("Could not encode the desktop screenshot."))), 'image/png');
+            })
+        };
+
         // Setup event handlers
         UI.addControlbarHandlers();
         UI.addTouchSpecificHandlers();

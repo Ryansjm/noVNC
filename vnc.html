@@ -40,6 +40,7 @@
     <link rel="stylesheet" href="app/styles/constants.css">
     <link rel="stylesheet" href="app/styles/base.css">
     <link rel="stylesheet" href="app/styles/input.css">
+    <link rel="stylesheet" href="app/styles/ai-overlay.css">
 
     <!-- Images that will later appear via CSS -->
     <link rel="preload" as="image" href="app/images/info.svg">
@@ -244,6 +245,12 @@
             <input type="image" alt="Full screen" src="app/images/fullscreen.svg"
                 id="noVNC_fullscreen_button" class="noVNC_button noVNC_hidden"
                 title="Full screen">
+
+            <!-- Open WebUI (browser-side overlay; stays in the noVNC toolbar) -->
+            <input type="image" alt="AI assistant" src="app/images/ai.svg"
+                id="noVNC_ai_toggle" class="noVNC_button"
+                title="Open WebUI" aria-controls="noVNC_ai_window"
+                aria-expanded="false">
 
             <!-- Settings -->
             <input type="image" alt="Settings" src="app/images/settings.svg"
@@ -499,5 +506,30 @@
     </audio>
      <!-- Statistics overlay -->
     <div id="noVNC_stats" aria-hidden="true"></div>
+
+    <!-- AI chat lives in the browser page, never in the remote desktop. -->
+    <section id="noVNC_ai_window" class="noVNC_ai_window" aria-label="Open WebUI chat" hidden>
+        <header id="noVNC_ai_titlebar" class="noVNC_ai_titlebar">
+            <div class="noVNC_ai_brand"><span class="noVNC_ai_mark">◎</span><span>Open WebUI</span></div>
+            <div class="noVNC_ai_window_actions">
+                <button id="noVNC_ai_minimize" type="button" title="Minimize chat" aria-label="Minimize chat">−</button>
+                <button id="noVNC_ai_close" class="noVNC_ai_close" type="button" title="Close chat" aria-label="Close chat">
+                    <span aria-hidden="true">×</span><span>Close</span>
+                </button>
+            </div>
+        </header>
+        <div class="noVNC_ai_content">
+            <iframe id="noVNC_ai_frame" title="Open WebUI" src="/"
+                    allow="clipboard-read; clipboard-write" loading="lazy"></iframe>
+        </div>
+        <footer class="noVNC_ai_footer">
+            <span id="noVNC_ai_status" role="status">Connect to the desktop to capture its screen.</span>
+            <button id="noVNC_ai_screenshot" type="button" title="Capture the visible noVNC desktop">
+                <span aria-hidden="true">▣</span> Take screenshot
+            </button>
+        </footer>
+        <div class="noVNC_ai_resize" aria-hidden="true"></div>
+    </section>
+    <script type="module" src="app/ai-overlay.js"></script>
 </body>
 </html>
