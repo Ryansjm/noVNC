@@ -27,6 +27,7 @@ export const encodings = {
     pseudoEncodingQEMUAudio: -259,
     // Private to the companion x11vnc fork
     pseudoEncodingNoVNCMicrophone: 0x6e564d31,
+    pseudoEncodingNoVNCGamepad: 0x6e564d32,
     pseudoEncodingQEMULedEvent: -261,
     pseudoEncodingDesktopName: -307,
     pseudoEncodingExtendedDesktopSize: -308,

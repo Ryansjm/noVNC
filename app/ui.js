@@ -173,6 +173,7 @@ const UI = {
         UI.addAudioHandlers();
         UI.addFilesHandlers();
         UI.addMicrophoneHandlers();
+        UI.addGamepadHandlers();
         UI.addSettingsHandlers();
         document.getElementById("noVNC_status")
             .addEventListener('click', UI.hideStatus);
@@ -404,6 +405,11 @@ const UI = {
     addMicrophoneHandlers() {
         document.getElementById("noVNC_mic_button")
             .addEventListener('click', UI.toggleMicrophone);
+    },
+
+    addGamepadHandlers() {
+        document.getElementById("noVNC_gamepad_button")
+            .addEventListener('click', UI.toggleGamepad);
     },
 
     addFilesHandlers() {
@@ -1173,6 +1179,56 @@ const UI = {
             .classList.toggle("noVNC_hidden", !available);
     },
 
+    setGamepadState(on) {
+        UI.gamepadOn = on;
+        UI.gamepadInfo = { count: 0, unsupported: 0 };
+        const button = document.getElementById('noVNC_gamepad_button');
+        button.classList.toggle("noVNC_selected", on);
+        button.setAttribute("aria-pressed", String(on));
+        UI.updateGamepadTitle();
+    },
+
+    updateGamepadTitle(event) {
+        if (event && event.detail) {
+            const previous = UI.gamepadInfo.unsupported;
+            UI.gamepadInfo = event.detail;
+            if (event.detail.unsupported > previous) {
+                UI.showStatus(_("A controller was ignored: only controllers " +
+                                "with the standard layout are supported"), 'warn');
+            }
+        }
+        const button = document.getElementById('noVNC_gamepad_button');
+        if (!UI.gamepadOn) {
+            button.title = _("Game controllers (off)");
+        } else if (UI.gamepadInfo.count === 0) {
+            button.title = _("Game controllers (on): press a button on your controller");
+        } else {
+            button.title = _("Game controllers (on): ") + UI.gamepadInfo.count +
+                _(" connected");
+        }
+    },
+
+    toggleGamepad() {
+        if (UI.gamepadOn) {
+            UI.rfb.disableGamepad();
+            UI.setGamepadState(false);
+        } else if (UI.rfb.enableGamepad()) {
+            UI.setGamepadState(true);
+        }
+    },
+
+    gamepadStopped() {
+        UI.setGamepadState(false);
+        UI.showStatus(_("Game controllers were turned off"), 'warn');
+    },
+
+    updateGamepadButton() {
+        const available = UI.connected && !!UI.rfb.capabilities.gamepad &&
+            !UI.rfb.viewOnly;
+        document.getElementById('noVNC_gamepad_button')
+            .classList.toggle("noVNC_hidden", !available);
+    },
+
     updateAudioButton() {
         const available = UI.connected && !!UI.rfb.capabilities.audio;
         document.getElementById('noVNC_audio_button')
@@ -1342,6 +1398,10 @@ const UI = {
         UI.rfb.addEventListener("capabilities", UI.updateMicrophoneButton);
         UI.rfb.addEventListener("microphonestopped", UI.microphoneStopped);
         UI.setMicrophoneState(false);
+        UI.rfb.addEventListener("capabilities", UI.updateGamepadButton);
+        UI.rfb.addEventListener("gamepadchange", UI.updateGamepadTitle);
+        UI.rfb.addEventListener("gamepadstopped", UI.gamepadStopped);
+        UI.setGamepadState(false);
         UI.rfb.addEventListener("clipboard", UI.clipboardReceive);
         UI.rfb.addEventListener("bell", UI.bell);
         UI.rfb.addEventListener("desktopname", UI.updateDesktopName);
@@ -2012,6 +2072,7 @@ const UI = {
         if (!UI.rfb) return;
         UI.rfb.viewOnly = UI.getSetting('view_only');
         UI.updateMicrophoneButton();
+        UI.updateGamepadButton();
 
         UI.updateBeforeUnload();
 

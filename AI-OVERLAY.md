@@ -25,6 +25,20 @@ remote desktop and does not change the x11vnc RFB server.
 - The RFB session and model inference remain on the server. This feature does
   not send VNC credentials or the RFB socket to Open WebUI.
 
+## Window behavior
+
+- The window remembers its size, position and opacity in this browser
+  (`localStorage`). If the browser window gets smaller, it is moved and
+  shrunk to stay fully on screen. Without storage it still works, it just
+  starts in the default place each time.
+- Resize by dragging the bottom-right corner.
+- The slider in the title bar sets the opacity, from 30% to 100%, so the
+  desktop can be seen through the chat.
+- **Alt+Shift+A** shows or hides the chat, also while the chat has the
+  keyboard focus. The letter A is not sent to the remote desktop, but Alt and
+  Shift are, so a desktop that switches keyboard layout on Alt+Shift may do
+  so. The shortcut can be changed in `app/ai-overlay.js` (`hotkey`).
+
 ## Network layout
 
 `x11vnc` is an RFB server, not an HTTP reverse proxy. Keep the existing

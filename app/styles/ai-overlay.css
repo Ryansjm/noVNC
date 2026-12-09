@@ -9,7 +9,7 @@
     position: fixed; z-index: 11999; top: 22px; right: 22px;
     width: min(604px, calc(100vw - 110px)); height: min(650px, calc(100vh - 44px));
     min-width: 340px; min-height: 300px; display: flex; flex-direction: column;
-    overflow: hidden; color: #f2f2f2; background: #171717;
+    box-sizing: border-box; overflow: hidden; color: #f2f2f2; background: #171717;
     border: 1px solid #383838; border-radius: 13px;
     box-shadow: 0 16px 60px #000a; resize: both;
 }
@@ -18,7 +18,8 @@
     padding: 0 13px 0 17px; background: #1c1c1c; border-bottom: 1px solid #303030; cursor: move; user-select: none; }
 .noVNC_ai_brand { display: flex; align-items: center; gap: 12px; font: 600 15px sans-serif; }
 .noVNC_ai_mark { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; color: #151515; background: #f4f4f4; font-size: 23px; }
-.noVNC_ai_window_actions { display: flex; gap: 7px; }
+.noVNC_ai_window_actions { display: flex; align-items: center; gap: 7px; }
+.noVNC_ai_opacity { width: 70px; margin: 0 6px 0 0; accent-color: #aaa; cursor: pointer; }
 .noVNC_ai_window_actions button { width: 32px; height: 30px; border: 0; border-radius: 6px; color: #eee; background: transparent; font-size: 22px; cursor: pointer; }
 .noVNC_ai_window_actions button:hover { background: #383838; }
 .noVNC_ai_window_actions .noVNC_ai_close {

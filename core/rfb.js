@@ -18,6 +18,7 @@ import Display from "./display.js";
 import AsyncClipboard from "./clipboard.js";
 import PCMPlayer from "./audio.js";
 import Microphone from "./mic.js";
+import GamepadForwarder from "./gamepad.js";
 import Inflator from "./inflator.js";
 import Deflator from "./deflator.js";
 import Keyboard from "./input/keyboard.js";
@@ -180,6 +181,7 @@ export default class RFB extends EventTargetMixin {
         this._asyncClipboard = null;    // Async clipboard object
         this._audioPlayer = null;
         this._microphone = null;
+        this._gamepad = null;
         this._keyboard = null;          // Keyboard input handler object
         this._gestures = null;          // Gesture input handler object
         this._resizeObserver = null;    // Resize observer object
@@ -331,6 +333,7 @@ export default class RFB extends EventTargetMixin {
         this._viewOnly = viewOnly;
         if (viewOnly) {
             this._microphoneStopped();
+            this._gamepadStopped();
         }
 
         if (this._rfbConnectionState === "connecting" ||
@@ -648,6 +651,59 @@ export default class RFB extends EventTargetMixin {
         this.dispatchEvent(new CustomEvent("microphonestopped"));
     }
 
+    // Forward game controllers to the server, which presents them as
+    // virtual gamepads. Returns false if it cannot be done now.
+    enableGamepad() {
+        if (this._rfbConnectionState !== 'connected' || this._viewOnly ||
+            !this._capabilities.gamepad || this._gamepad) { return false; }
+        const gamepad = new GamepadForwarder();
+        gamepad.send = (slot, state) => {
+            if (this._viewOnly) {
+                this._gamepadStopped();
+                return false;
+            }
+            // Skip rather than queue behind a slow link; it is sent again
+            // with the next change
+            if ((this._sock._websocket?.bufferedAmount || 0) >= 65536) {
+                return false;
+            }
+            RFB.messages.gamepad(this._sock, slot, state);
+            return true;
+        };
+        gamepad.release = (slot) => {
+            if (this._rfbConnectionState === 'connected') {
+                RFB.messages.gamepadRelease(this._sock, slot);
+            }
+        };
+        gamepad.onchange = () => {
+            this.dispatchEvent(new CustomEvent("gamepadchange", {
+                detail: { count: gamepad.count,
+                          unsupported: gamepad.unsupported },
+            }));
+        };
+        this._gamepad = gamepad;
+        gamepad.start();
+        return true;
+    }
+
+    disableGamepad() {
+        this._closeGamepad();
+    }
+
+    _closeGamepad() {
+        if (!this._gamepad) { return; }
+        const gamepad = this._gamepad;
+        this._gamepad = null;
+        gamepad.stop();
+    }
+
+    // The forwarding stopped without the application asking for it
+    _gamepadStopped() {
+        if (!this._gamepad) { return; }
+        this._closeGamepad();
+        this.dispatchEvent(new CustomEvent("gamepadstopped"));
+    }
+
     _handleQEMUServerMsg() {
         if (this._sock.rQwait("QEMU message header", 3, 1)) { return false; }
         const subType = this._sock.rQshift8();
@@ -776,6 +832,7 @@ export default class RFB extends EventTargetMixin {
     _disconnect() {
         this._closeAudio();
         this._closeMicrophone();
+        this._closeGamepad();
         Log.Debug(">> RFB.disconnect");
         this._cursor.detach();
         this._canvas.removeEventListener("gesturestart", this._eventHandlers.handleGesture);
@@ -2428,6 +2485,7 @@ export default class RFB extends EventTargetMixin {
         encs.push(encodings.pseudoEncodingQEMULedEvent);
         encs.push(encodings.pseudoEncodingQEMUAudio);
         encs.push(encodings.pseudoEncodingNoVNCMicrophone);
+        encs.push(encodings.pseudoEncodingNoVNCGamepad);
         encs.push(encodings.pseudoEncodingExtendedDesktopSize);
         encs.push(encodings.pseudoEncodingXvp);
         encs.push(encodings.pseudoEncodingFence);
@@ -2871,6 +2929,10 @@ export default class RFB extends EventTargetMixin {
 
             case encodings.pseudoEncodingNoVNCMicrophone:
                 this._setCapability("microphone", true);
+                return true;
+
+            case encodings.pseudoEncodingNoVNCGamepad:
+                this._setCapability("gamepad", true);
                 return true;
 
             case encodings.pseudoEncodingQEMUAudio:
@@ -3457,6 +3519,29 @@ RFB.messages = {
             sock.sQpush32(data.length);
             sock.sQpushBytes(data);
         }
+        sock.flush();
+    },
+
+    // state: { buttons, axes: [lx, ly, rx, ry], triggers: [left, right] }
+    gamepad(sock, slot, state) {
+        sock.sQpush8(255);
+        sock.sQpush8(78);
+        sock.sQpush16(0);
+        sock.sQpush8(slot);
+        sock.sQpush32(state.buttons);
+        for (const axis of state.axes) {
+            sock.sQpush16(axis);
+        }
+        sock.sQpush8(state.triggers[0]);
+        sock.sQpush8(state.triggers[1]);
+        sock.flush();
+    },
+
+    gamepadRelease(sock, slot) {
+        sock.sQpush8(255);
+        sock.sQpush8(78);
+        sock.sQpush16(1);
+        sock.sQpush8(slot);
         sock.flush();
     },
 

@@ -23,6 +23,10 @@ x11vnc printed. The URL is filled in already (port 6081 on the same host name).
 For the microphone, add `-novnc_mic` to the x11vnc command, then click the
 microphone button in noVNC and select the input `novnc_mic` on the desktop.
 
+For game controllers, add `-novnc_gamepad` (needs write access to
+`/dev/uinput`, see the x11vnc SETUP.md), click the gamepad button, then press
+a button on the controller.
+
 With another VNC server, run the helper yourself on that machine:
 
     NOVNC_FILE_TOKEN=... python3 utils/file_server.py --clipboard ~/shared

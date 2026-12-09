@@ -199,6 +199,11 @@
                 id="noVNC_mic_button" class="noVNC_button noVNC_hidden"
                 title="Microphone (off)" aria-pressed="false">
 
+            <!-- Game controllers (only shown if the server supports it) -->
+            <input type="image" alt="Game controllers" src="app/images/gamepad.svg"
+                id="noVNC_gamepad_button" class="noVNC_button noVNC_hidden"
+                title="Game controllers (off)" aria-pressed="false">
+
             <!-- File transfer -->
             <input type="image" alt="Files" src="app/images/files.svg"
                 id="noVNC_files_button" class="noVNC_button"
@@ -249,7 +254,7 @@
             <!-- Open WebUI (browser-side overlay; stays in the noVNC toolbar) -->
             <input type="image" alt="AI assistant" src="app/images/ai.svg"
                 id="noVNC_ai_toggle" class="noVNC_button"
-                title="Open WebUI" aria-controls="noVNC_ai_window"
+                title="Open WebUI (Alt+Shift+A)" aria-controls="noVNC_ai_window"
                 aria-expanded="false">
 
             <!-- Settings -->
@@ -512,6 +517,9 @@
         <header id="noVNC_ai_titlebar" class="noVNC_ai_titlebar">
             <div class="noVNC_ai_brand"><span class="noVNC_ai_mark">◎</span><span>Open WebUI</span></div>
             <div class="noVNC_ai_window_actions">
+                <input id="noVNC_ai_opacity" class="noVNC_ai_opacity" type="range"
+                    min="30" max="100" step="5" value="100"
+                    title="Window opacity" aria-label="Chat window opacity">
                 <button id="noVNC_ai_minimize" type="button" title="Minimize chat" aria-label="Minimize chat">−</button>
                 <button id="noVNC_ai_close" class="noVNC_ai_close" type="button" title="Close chat" aria-label="Close chat">
                     <span aria-hidden="true">×</span><span>Close</span>
