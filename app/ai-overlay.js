@@ -6,8 +6,18 @@ const frame = byId('noVNC_ai_frame');
 const status = byId('noVNC_ai_status');
 const screenshotButton = byId('noVNC_ai_screenshot');
 
+// Anchor by left/top once visible, so resizing from the corner grows the
+// window toward the bottom right instead of fighting the right edge.
+function anchorPanel() {
+    if (panel.style.left) return;
+    const rect = panel.getBoundingClientRect();
+    panel.style.left = `${rect.left}px`;
+    panel.style.top = `${rect.top}px`;
+    panel.style.right = 'auto';
+}
 function openPanel() {
     panel.hidden = false;
+    anchorPanel();
     panel.classList.remove('noVNC_ai_minimized');
     toggle.classList.add('noVNC_selected');
     toggle.setAttribute('aria-expanded', 'true');
