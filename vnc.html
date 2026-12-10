@@ -17,6 +17,7 @@
 
     <link rel="icon" type="image/x-icon" href="app/images/icons/novnc.ico">
     <meta name="theme-color" content="#313131">
+    <link rel="manifest" href="manifest.webmanifest">
 
     <!-- Apple iOS Safari settings -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
@@ -48,6 +49,7 @@
     <link rel="preload" as="image" href="app/images/warning.svg">
 
     <script type="module" crossorigin="anonymous" src="app/error-handler.js"></script>
+    <script type="module" src="app/pwa.js"></script>
 
     <script type="module">
         import UI from "./app/ui.js";
@@ -199,6 +201,11 @@
                 id="noVNC_mic_button" class="noVNC_button noVNC_hidden"
                 title="Microphone (off)" aria-pressed="false">
 
+            <!-- H.264 video mode (only shown if the server and browser support it) -->
+            <input type="image" alt="Video mode" src="app/images/video.svg"
+                id="noVNC_video_button" class="noVNC_button noVNC_hidden"
+                title="Video mode (off)" aria-pressed="false">
+
             <!-- Game controllers (only shown if the server supports it) -->
             <input type="image" alt="Game controllers" src="app/images/gamepad.svg"
                 id="noVNC_gamepad_button" class="noVNC_button noVNC_hidden"
@@ -224,7 +231,7 @@
                     </li>
                     <li><input id="noVNC_files_connect" type="button" value="List files"></li>
                     <li>
-                        <label for="noVNC_files_upload">Upload:</label>
+                        <label for="noVNC_files_upload">Upload (or drop files on the desktop):</label>
                         <input id="noVNC_files_upload" type="file" multiple>
                     </li>
                 </ul>
@@ -240,6 +247,26 @@
                         <input id="noVNC_clip_get_image" type="button" value="Get image">
                     </li>
                 </ul>
+                <ul>
+                    <li>
+                        <label for="noVNC_type_text">Type on the remote keyboard (for programs that do not accept pasting). Click into the program first:</label>
+                        <textarea id="noVNC_type_text" rows="3"></textarea>
+                    </li>
+                </ul>
+                <div class="noVNC_type_row">
+                    <input id="noVNC_type_button" type="button" value="Type this text">
+                    <input id="noVNC_type_clipboard" type="button" value="Type my clipboard">
+                    <input id="noVNC_type_cancel" type="button" value="Stop" hidden>
+                </div>
+                <div class="noVNC_type_row">
+                    <label for="noVNC_type_speed">Speed:</label>
+                    <select id="noVNC_type_speed">
+                        <option value="30">Slow (30 per second)</option>
+                        <option value="100" selected>Normal (100 per second)</option>
+                        <option value="400">Fast (up to about 250 per second)</option>
+                    </select>
+                </div>
+                <p id="noVNC_type_status" role="status"></p>
                 <img id="noVNC_clip_preview" alt="Remote clipboard image" hidden>
                 <a id="noVNC_clip_save" hidden>Save to a file</a>
                 <ul id="noVNC_files_list"></ul>
@@ -338,6 +365,9 @@
                                     </li>
                                 </ul></div>
                             </li>
+                            <li id="noVNC_install_item" hidden>
+                                <input id="noVNC_install" type="button" value="Install as an app">
+                            </li>
                             <li><hr></li>
                             <li>
                                 <label>
@@ -364,6 +394,14 @@
                                     <option value="44100x2">High (1.4 Mbit/s)</option>
                                     <option value="22050x2">Medium (0.7 Mbit/s)</option>
                                     <option value="22050x1">Low (0.35 Mbit/s)</option>
+                                </select>
+                            </li>
+                            <li>
+                                <label for="noVNC_setting_video_quality">Video mode quality:</label>
+                                <select id="noVNC_setting_video_quality" name="vncVideoQuality">
+                                    <option value="20x1500">Low (20 fps, 1.5 Mbit/s)</option>
+                                    <option value="30x4000" selected>Medium (30 fps, 4 Mbit/s)</option>
+                                    <option value="30x10000">High (30 fps, 10 Mbit/s)</option>
                                 </select>
                             </li>
                             <li>
@@ -510,6 +548,7 @@
         <source src="app/sounds/bell.mp3" type="audio/mpeg">
     </audio>
      <!-- Statistics overlay -->
+    <div id="noVNC_drop" aria-hidden="true">Drop files here to send them to the desktop</div>
     <div id="noVNC_stats" aria-hidden="true"></div>
 
     <!-- AI chat lives in the browser page, never in the remote desktop. -->

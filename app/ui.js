@@ -9,7 +9,8 @@
 import * as Log from '../core/util/logging.js';
 import _, { l10n } from './localization.js';
 import { isTouchDevice, isMac, isIOS, isAndroid, isChromeOS, isSafari,
-         hasScrollbarGutter, dragThreshold, browserAsyncClipboardSupport }
+         hasScrollbarGutter, dragThreshold, browserAsyncClipboardSupport,
+         supportsWebCodecsH264Decode }
     from '../core/util/browser.js';
 import { setCapture, getPointerEvent } from '../core/util/events.js';
 import KeyTable from "../core/input/keysym.js";
@@ -19,6 +20,7 @@ import RFB from "../core/rfb.js";
 import WakeLockManager from './wakelock.js';
 import * as WebUtil from "./webutil.js";
 import { initFiles } from "./files.js";
+import { initTyping } from "./typing.js";
 import { startStats, stopStats } from "./stats.js";
 
 const PAGE_TITLE = "noVNC";
@@ -174,6 +176,7 @@ const UI = {
         UI.addFilesHandlers();
         UI.addMicrophoneHandlers();
         UI.addGamepadHandlers();
+        UI.addVideoHandlers();
         UI.addSettingsHandlers();
         document.getElementById("noVNC_status")
             .addEventListener('click', UI.hideStatus);
@@ -239,6 +242,7 @@ const UI = {
         UI.initSetting('show_dot', false);
         UI.initSetting('show_stats', false);
         UI.initSetting('audio_quality', '44100x2');
+        UI.initSetting('video_quality', '30x4000');
         UI.initSetting('path', 'websockify');
         UI.initSetting('repeaterID', '');
         UI.initSetting('reconnect', false);
@@ -412,12 +416,23 @@ const UI = {
             .addEventListener('click', UI.toggleGamepad);
     },
 
+    addVideoHandlers() {
+        document.getElementById("noVNC_video_button")
+            .addEventListener('click', UI.toggleVideo);
+        UI.addSettingChangeHandler('video_quality');
+        UI.addSettingChangeHandler('video_quality', UI.updateVideoQuality);
+    },
+
     addFilesHandlers() {
         document.getElementById("noVNC_files_button")
             .addEventListener('click', UI.toggleFilesPanel);
         // The helper normally runs next to the noVNC web server
         initFiles("http://" + (window.location.hostname || "localhost") +
-                  ":6081");
+                  ":6081", {
+            notify: (text, type) => UI.showStatus(text, type || 'normal'),
+            openPanel: () => UI.openFilesPanel(),
+        });
+        initTyping(() => UI.rfb);
     },
 
     // Add a call to save settings when the element changes,
@@ -1179,6 +1194,51 @@ const UI = {
             .classList.toggle("noVNC_hidden", !available);
     },
 
+    // "frames per second x kbit/s"
+    videoSettings() {
+        const [fps, kbps] = String(UI.getSetting('video_quality') || '30x4000')
+            .split('x').map(Number);
+        return [fps || 30, kbps || 4000];
+    },
+
+    setVideoState(on) {
+        UI.videoOn = on;
+        const button = document.getElementById('noVNC_video_button');
+        button.classList.toggle("noVNC_selected", on);
+        button.setAttribute("aria-pressed", String(on));
+        button.title = on ? _("Video mode (on)") : _("Video mode (off)");
+    },
+
+    toggleVideo() {
+        if (UI.videoOn) {
+            UI.rfb.disableVideo();
+            UI.setVideoState(false);
+        } else if (UI.rfb.enableVideo(...UI.videoSettings())) {
+            UI.setVideoState(true);
+        }
+    },
+
+    // Changing the quality while on: ask again with the new numbers
+    updateVideoQuality() {
+        if (UI.videoOn && UI.rfb) {
+            UI.rfb.disableVideo();
+            UI.setVideoState(UI.rfb.enableVideo(...UI.videoSettings()));
+        }
+    },
+
+    videoStopped(event) {
+        UI.setVideoState(false);
+        UI.showStatus(_("Video mode was turned off: ") +
+                      (event.detail?.reason || ""), 'warn');
+    },
+
+    updateVideoButton() {
+        const available = UI.connected && !!UI.rfb.capabilities.video &&
+            supportsWebCodecsH264Decode;
+        document.getElementById('noVNC_video_button')
+            .classList.toggle("noVNC_hidden", !available);
+    },
+
     setGamepadState(on) {
         UI.gamepadOn = on;
         UI.gamepadInfo = { count: 0, unsupported: 0 };
@@ -1402,6 +1462,9 @@ const UI = {
         UI.rfb.addEventListener("gamepadchange", UI.updateGamepadTitle);
         UI.rfb.addEventListener("gamepadstopped", UI.gamepadStopped);
         UI.setGamepadState(false);
+        UI.rfb.addEventListener("capabilities", UI.updateVideoButton);
+        UI.rfb.addEventListener("videostopped", UI.videoStopped);
+        UI.setVideoState(false);
         UI.rfb.addEventListener("clipboard", UI.clipboardReceive);
         UI.rfb.addEventListener("bell", UI.bell);
         UI.rfb.addEventListener("desktopname", UI.updateDesktopName);

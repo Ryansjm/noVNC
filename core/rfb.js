@@ -19,6 +19,7 @@ import AsyncClipboard from "./clipboard.js";
 import PCMPlayer from "./audio.js";
 import Microphone from "./mic.js";
 import GamepadForwarder from "./gamepad.js";
+import VideoOverlay from "./video.js";
 import Inflator from "./inflator.js";
 import Deflator from "./deflator.js";
 import Keyboard from "./input/keyboard.js";
@@ -182,6 +183,7 @@ export default class RFB extends EventTargetMixin {
         this._audioPlayer = null;
         this._microphone = null;
         this._gamepad = null;
+        this._video = null;
         this._keyboard = null;          // Keyboard input handler object
         this._gestures = null;          // Gesture input handler object
         this._resizeObserver = null;    // Resize observer object
@@ -704,10 +706,81 @@ export default class RFB extends EventTargetMixin {
         this.dispatchEvent(new CustomEvent("gamepadstopped"));
     }
 
+    // Switch the picture over to H.264 video, which needs far less
+    // bandwidth than screen updates when much of the screen moves. Returns
+    // false if it cannot be done now.
+    enableVideo(framesPerSecond = 30, kbps = 4000) {
+        if (this._rfbConnectionState !== 'connected' || this._video ||
+            !this._capabilities.video || !supportsWebCodecsH264Decode) {
+            return false;
+        }
+        const video = new VideoOverlay(this._canvas);
+        video.onerror = reason => this._videoStopped(reason);
+        this._video = video;
+        RFB.messages.videoStart(this._sock, framesPerSecond, kbps);
+        return true;
+    }
+
+    disableVideo() {
+        if (!this._video) { return; }
+        if (this._rfbConnectionState === 'connected') {
+            RFB.messages.videoStop(this._sock);
+        }
+        this._closeVideo();
+        if (this._rfbConnectionState === 'connected') {
+            // Everything that changed meanwhile is missing from the screen
+            RFB.messages.fbUpdateRequest(this._sock, false, 0, 0,
+                                         this._fbWidth, this._fbHeight);
+        }
+    }
+
+    _closeVideo() {
+        if (!this._video) { return; }
+        const video = this._video;
+        this._video = null;
+        video.close();
+    }
+
+    // The video ended without the application asking for it
+    _videoStopped(reason) {
+        if (!this._video) { return; }
+        this.disableVideo();
+        this.dispatchEvent(new CustomEvent("videostopped",
+                                           { detail: { reason: reason } }));
+    }
+
+    get videoFrames() {
+        return this._video ? this._video.frames : 0;
+    }
+
+    _handleVideoMsg(operation) {
+        if (operation === 3) {                  // the server ended it
+            this._videoStopped("the server stopped the video");
+            return true;
+        }
+        if (operation !== 2) {
+            return this._fail("Unexpected video operation " + operation);
+        }
+        if (this._sock.rQwait("video header", 5, 4)) { return false; }
+        const key = this._sock.rQshift8() === 1;
+        const length = this._sock.rQshift32();
+        if (this._sock.rQwait("video frame", length, 9)) { return false; }
+        const data = this._sock.rQshiftBytes(length, false);
+        // Frames may still arrive after turning it off
+        if (this._video) {
+            this._video.decode(data, key);
+        }
+        return true;
+    }
+
     _handleQEMUServerMsg() {
         if (this._sock.rQwait("QEMU message header", 3, 1)) { return false; }
         const subType = this._sock.rQshift8();
         const operation = this._sock.rQshift16();
+
+        if (subType === 79) {
+            return this._handleVideoMsg(operation);
+        }
 
         if (subType === 77 && operation === 0 &&
             this._capabilities.microphone) {
@@ -833,6 +906,7 @@ export default class RFB extends EventTargetMixin {
         this._closeAudio();
         this._closeMicrophone();
         this._closeGamepad();
+        this._closeVideo();
         Log.Debug(">> RFB.disconnect");
         this._cursor.detach();
         this._canvas.removeEventListener("gesturestart", this._eventHandlers.handleGesture);
@@ -2486,6 +2560,7 @@ export default class RFB extends EventTargetMixin {
         encs.push(encodings.pseudoEncodingQEMUAudio);
         encs.push(encodings.pseudoEncodingNoVNCMicrophone);
         encs.push(encodings.pseudoEncodingNoVNCGamepad);
+        encs.push(encodings.pseudoEncodingNoVNCVideo);
         encs.push(encodings.pseudoEncodingExtendedDesktopSize);
         encs.push(encodings.pseudoEncodingXvp);
         encs.push(encodings.pseudoEncodingFence);
@@ -2816,7 +2891,11 @@ export default class RFB extends EventTargetMixin {
         switch (msgType) {
             case 0:  // FramebufferUpdate
                 ret = this._framebufferUpdate();
-                if (ret && !this._enabledContinuousUpdates) {
+                if (ret && this._video) {
+                    // The picture comes as video. A tiny request still gets
+                    // cursor shape changes, and costs next to nothing.
+                    RFB.messages.fbUpdateRequest(this._sock, true, 0, 0, 1, 1);
+                } else if (ret && !this._enabledContinuousUpdates) {
                     RFB.messages.fbUpdateRequest(this._sock, true, 0, 0,
                                                  this._fbWidth, this._fbHeight);
                 }
@@ -2933,6 +3012,10 @@ export default class RFB extends EventTargetMixin {
 
             case encodings.pseudoEncodingNoVNCGamepad:
                 this._setCapability("gamepad", true);
+                return true;
+
+            case encodings.pseudoEncodingNoVNCVideo:
+                this._setCapability("video", true);
                 return true;
 
             case encodings.pseudoEncodingQEMUAudio:
@@ -3542,6 +3625,22 @@ RFB.messages = {
         sock.sQpush8(78);
         sock.sQpush16(1);
         sock.sQpush8(slot);
+        sock.flush();
+    },
+
+    videoStart(sock, framesPerSecond, kbps) {
+        sock.sQpush8(255);
+        sock.sQpush8(79);
+        sock.sQpush16(0);
+        sock.sQpush8(framesPerSecond);
+        sock.sQpush32(kbps);
+        sock.flush();
+    },
+
+    videoStop(sock) {
+        sock.sQpush8(255);
+        sock.sQpush8(79);
+        sock.sQpush16(1);
         sock.flush();
     },
 

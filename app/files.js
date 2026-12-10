@@ -70,14 +70,20 @@ async function connect() {
         setStatus(count ? "" : "No files yet");
     } catch (error) {
         setStatus("Could not list files: " + error.message);
+        return;
+    }
+    if (pending.length) {
+        const files = pending;
+        pending = [];
+        await dropUpload(files);
     }
 }
 
-async function upload() {
-    const input = $('noVNC_files_upload');
+async function uploadFiles(files) {
     const results = [];
-    for (const file of Array.from(input.files)) {
-        setStatus("Uploading " + file.name + "…");
+    for (const [i, file] of files.entries()) {
+        setStatus("Uploading " + file.name + " (" + (i + 1) + " of " +
+                  files.length + ")…");
         try {
             await request('/files/' + encodeURIComponent(file.name),
                           { method: 'PUT', body: file });
@@ -86,13 +92,117 @@ async function upload() {
             results.push(file.name + " failed: " + error.message);
         }
     }
-    input.value = '';
     try {
         await refresh();
     } catch (error) {
         results.push("Could not list files: " + error.message);
     }
     setStatus(results.join(". "));
+    return results;
+}
+
+async function upload() {
+    const input = $('noVNC_files_upload');
+    const files = Array.from(input.files);
+    input.value = '';
+    await uploadFiles(files);
+}
+
+// ---- drag and drop onto the desktop ----
+
+let hooks = { notify: () => {}, openPanel: () => {} };
+let pending = [];       // dropped before the access token was entered
+let uploading = false;
+
+function hasFiles(event) {
+    return Array.from(event.dataTransfer?.types || []).includes('Files');
+}
+
+// Folders arrive as empty "files", so they are told apart and skipped
+function droppedFiles(dataTransfer) {
+    const files = [];
+    let folders = 0;
+    const items = Array.from(dataTransfer.items || []);
+    if (items.length && items[0].webkitGetAsEntry) {
+        for (const item of items) {
+            if (item.kind !== 'file') { continue; }
+            if (item.webkitGetAsEntry()?.isDirectory) {
+                folders++;
+            } else if (item.getAsFile()) {
+                files.push(item.getAsFile());
+            }
+        }
+    } else {
+        files.push(...Array.from(dataTransfer.files));
+    }
+    return { files, folders };
+}
+
+async function dropUpload(files) {
+    if (uploading) {
+        hooks.notify("Still uploading. Drop again when it has finished.", 'warn');
+        return;
+    }
+    uploading = true;
+    hooks.notify("Uploading " + files.length + (files.length === 1 ?
+        " file…" : " files…"), 'normal');
+    const results = await uploadFiles(files);
+    uploading = false;
+    const failed = results.filter(r => r.includes(" failed: ")).length +
+        results.filter(r => r.startsWith("Could not list")).length;
+    if (failed) {
+        hooks.notify(results.filter(r => !r.startsWith("Uploaded")).join(". "),
+                     'error');
+    } else {
+        hooks.notify("Uploaded " + files.length + (files.length === 1 ?
+            " file" : " files") + " to the desktop's shared folder",
+                     'normal');
+    }
+}
+
+function initDragAndDrop() {
+    const overlay = $('noVNC_drop');
+    let depth = 0;      // dragenter and dragleave also fire for children
+    const show = (on) => { overlay.classList.toggle('noVNC_drop_active', on); };
+
+    document.addEventListener('dragenter', (event) => {
+        if (!hasFiles(event)) { return; }
+        event.preventDefault();
+        depth++;
+        show(true);
+    });
+    document.addEventListener('dragover', (event) => {
+        if (!hasFiles(event)) { return; }
+        event.preventDefault();     // required, or the drop is refused
+        event.dataTransfer.dropEffect = 'copy';
+    });
+    document.addEventListener('dragleave', (event) => {
+        if (!hasFiles(event)) { return; }
+        depth = Math.max(0, depth - 1);
+        if (depth === 0) { show(false); }
+    });
+    document.addEventListener('drop', async (event) => {
+        if (!hasFiles(event)) { return; }
+        // Without this the browser would open the file in this tab
+        event.preventDefault();
+        depth = 0;
+        show(false);
+        const { files, folders } = droppedFiles(event.dataTransfer);
+        if (folders) {
+            hooks.notify("Folders are not supported. Put them in a zip file first.",
+                         'warn');
+        }
+        if (!files.length) { return; }
+        if (!$('noVNC_files_token').value.trim()) {
+            // Ask for the token, then upload when the list is requested
+            pending.push(...files);
+            hooks.openPanel();
+            setStatus(files.length + " file(s) ready. Enter the access token " +
+                      "and press List files to upload them.");
+            return;
+        }
+        await dropUpload(files);
+    });
 }
 
 async function sendClipboard(kind, body) {
@@ -167,7 +277,9 @@ function handlePaste(event) {
     }
 }
 
-export function initFiles(defaultUrl) {
+export function initFiles(defaultUrl, callbacks = {}) {
+    hooks = { ...hooks, ...callbacks };
+    initDragAndDrop();
     $('noVNC_files_url').value = defaultUrl;
     $('noVNC_clip_text').addEventListener('paste', handlePaste);
     $('noVNC_clip_send').addEventListener('click', () => {
