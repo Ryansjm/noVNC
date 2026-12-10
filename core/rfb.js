@@ -184,6 +184,7 @@ export default class RFB extends EventTargetMixin {
         this._microphone = null;
         this._gamepad = null;
         this._video = null;
+        this._videoReceived = 0;
         this._keyboard = null;          // Keyboard input handler object
         this._gestures = null;          // Gesture input handler object
         this._resizeObserver = null;    // Resize observer object
@@ -714,6 +715,7 @@ export default class RFB extends EventTargetMixin {
             !this._capabilities.video || !supportsWebCodecsH264Decode) {
             return false;
         }
+        this._videoReceived = 0;
         const video = new VideoOverlay(this._canvas);
         video.onerror = reason => this._videoStopped(reason);
         this._video = video;
@@ -769,6 +771,12 @@ export default class RFB extends EventTargetMixin {
         // Frames may still arrive after turning it off
         if (this._video) {
             this._video.decode(data, key);
+            // Tells the server how much has arrived, so it never sends
+            // more than the connection can carry (a tunnel or proxy in the
+            // middle would otherwise just buffer it, and everything gets
+            // later and later)
+            this._videoReceived = (this._videoReceived + 9 + length) >>> 0;
+            RFB.messages.videoAck(this._sock, this._videoReceived);
         }
         return true;
     }
@@ -3634,6 +3642,14 @@ RFB.messages = {
         sock.sQpush16(0);
         sock.sQpush8(framesPerSecond);
         sock.sQpush32(kbps);
+        sock.flush();
+    },
+
+    videoAck(sock, received) {
+        sock.sQpush8(255);
+        sock.sQpush8(79);
+        sock.sQpush16(4);
+        sock.sQpush32(received);
         sock.flush();
     },
 
