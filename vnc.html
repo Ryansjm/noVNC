@@ -202,6 +202,19 @@
                 title="Microphone (off)" aria-pressed="false">
 
             <!-- H.264 video mode (only shown if the server and browser support it) -->
+            <!-- Monitors (only shown if the desktop has several) -->
+            <input type="image" alt="Monitors" src="app/images/monitors.svg"
+                id="noVNC_monitors_button" class="noVNC_button noVNC_hidden"
+                title="Monitors">
+            <div class="noVNC_crosscenter">
+            <div id="noVNC_monitors" class="noVNC_panel">
+                <div class="noVNC_heading">
+                    <img alt="" src="app/images/monitors.svg"> Monitors
+                </div>
+                <ul id="noVNC_monitors_list"></ul>
+            </div>
+            </div>
+
             <input type="image" alt="Video mode" src="app/images/video.svg"
                 id="noVNC_video_button" class="noVNC_button noVNC_hidden"
                 title="Video mode (off)" aria-pressed="false">

@@ -424,6 +424,8 @@ const UI = {
     },
 
     addFilesHandlers() {
+        document.getElementById("noVNC_monitors_button")
+            .addEventListener('click', UI.toggleMonitorsPanel);
         document.getElementById("noVNC_files_button")
             .addEventListener('click', UI.toggleFilesPanel);
         // The helper normally runs next to the noVNC web server
@@ -1031,6 +1033,7 @@ const UI = {
 
     closeAllPanels() {
         UI.closeFilesPanel();
+        UI.closeMonitorsPanel();
         UI.closeSettingsPanel();
         UI.closePowerPanel();
         UI.closeClipboardPanel();
@@ -1295,6 +1298,76 @@ const UI = {
             .classList.toggle("noVNC_hidden", !available);
     },
 
+    // ===== Monitors =====
+
+    openMonitorsPanel() {
+        UI.closeAllPanels();
+        UI.openControlbar();
+        document.getElementById('noVNC_monitors')
+            .classList.add("noVNC_open");
+        document.getElementById('noVNC_monitors_button')
+            .classList.add("noVNC_selected");
+        // The layout may have changed since the last time
+        if (UI.rfb) { UI.rfb.requestMonitors(); }
+    },
+
+    closeMonitorsPanel() {
+        document.getElementById('noVNC_monitors')
+            .classList.remove("noVNC_open");
+        document.getElementById('noVNC_monitors_button')
+            .classList.remove("noVNC_selected");
+    },
+
+    toggleMonitorsPanel() {
+        if (document.getElementById('noVNC_monitors')
+            .classList.contains("noVNC_open")) {
+            UI.closeMonitorsPanel();
+        } else {
+            UI.openMonitorsPanel();
+        }
+    },
+
+    monitorsChanged() {
+        const monitors = UI.rfb ? UI.rfb.monitors : [];
+        const view = UI.rfb ? UI.rfb.monitorView : null;
+        // The selected part is gone when the monitors were rearranged
+        if (view && !monitors.some(m => m.x === view.x && m.y === view.y &&
+                                        m.w === view.w && m.h === view.h)) {
+            UI.rfb.viewMonitor(null);
+        }
+        document.getElementById('noVNC_monitors_button')
+            .classList.toggle("noVNC_hidden", monitors.length < 2);
+        if (monitors.length < 2) { UI.closeMonitorsPanel(); }
+        UI.renderMonitors();
+    },
+
+    renderMonitors() {
+        const list = document.getElementById('noVNC_monitors_list');
+        const monitors = UI.rfb ? UI.rfb.monitors : [];
+        const view = UI.rfb ? UI.rfb.monitorView : null;
+        list.textContent = '';
+        const add = (label, rect) => {
+            const item = document.createElement('li');
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = label;
+            const same = rect === null ? view === null :
+                view !== null && view.x === rect.x && view.y === rect.y &&
+                view.w === rect.w && view.h === rect.h;
+            button.setAttribute('aria-pressed', same ? 'true' : 'false');
+            button.addEventListener('click', () => {
+                if (UI.rfb) { UI.rfb.viewMonitor(rect); }
+            });
+            item.appendChild(button);
+            list.appendChild(item);
+        };
+        add(_("All monitors"), null);
+        monitors.forEach((m, i) => {
+            add((m.name || (_("Monitor") + " " + (i + 1))) +
+                " (" + m.w + "\u00d7" + m.h + ")", m);
+        });
+    },
+
     openFilesPanel() {
         UI.closeAllPanels();
         UI.openControlbar();
@@ -1463,6 +1536,12 @@ const UI = {
         UI.rfb.addEventListener("gamepadstopped", UI.gamepadStopped);
         UI.setGamepadState(false);
         UI.rfb.addEventListener("capabilities", UI.updateVideoButton);
+        UI.rfb.addEventListener("monitors", UI.monitorsChanged);
+        UI.rfb.addEventListener("monitorview", UI.renderMonitors);
+        document.getElementById('noVNC_monitors_button')
+            .classList.add("noVNC_hidden");
+        UI.closeMonitorsPanel();
+        UI.renderMonitors();
         UI.rfb.addEventListener("videostopped", UI.videoStopped);
         UI.setVideoState(false);
         UI.rfb.addEventListener("clipboard", UI.clipboardReceive);

@@ -50,6 +50,21 @@ describe('Display/Canvas helper', function () {
             expect(display).to.have.displayed(expected);
         });
 
+        it('should show exactly one part of the screen with viewportShow', function () {
+            display.resize(8, 6);
+            display.viewportShow(5, 2, 3, 4);
+            expect(display._target.width).to.equal(3);
+            expect(display._target.height).to.equal(4);
+            expect(display.absX(0)).to.equal(5);
+            expect(display.absY(0)).to.equal(2);
+            expect(display.absX(2)).to.equal(7);
+            // and back to the whole screen
+            display.clipViewport = false;
+            expect(display._target.width).to.equal(8);
+            expect(display._target.height).to.equal(6);
+            expect(display.absX(0)).to.equal(0);
+        });
+
         it('should resize the target canvas when resizing the viewport', function () {
             display.viewportChangeSize(2, 2);
             expect(display._target.width).to.equal(2);

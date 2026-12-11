@@ -131,6 +131,15 @@ export default class Display {
         this.flip();
     }
 
+    // Shows only one part of the screen, like a viewport clipped to it
+    // that cannot be moved
+    viewportShow(x, y, width, height) {
+        this._clipViewport = true;
+        this.viewportChangeSize(width, height);
+        const vp = this._viewportLoc;
+        this.viewportChangePos(x - vp.x, y - vp.y);
+    }
+
     viewportChangeSize(width, height) {
 
         if (!this._clipViewport ||

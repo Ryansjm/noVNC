@@ -185,6 +185,10 @@ export default class RFB extends EventTargetMixin {
         this._gamepad = null;
         this._video = null;
         this._videoReceived = 0;
+        this._videoFps = 30;
+        this._videoKbps = 4000;
+        this._monitors = [];
+        this._monitorView = null;       // {x, y, w, h} or null: everything
         this._keyboard = null;          // Keyboard input handler object
         this._gestures = null;          // Gesture input handler object
         this._resizeObserver = null;    // Resize observer object
@@ -719,8 +723,21 @@ export default class RFB extends EventTargetMixin {
         const video = new VideoOverlay(this._canvas);
         video.onerror = reason => this._videoStopped(reason);
         this._video = video;
-        RFB.messages.videoStart(this._sock, framesPerSecond, kbps);
+        this._videoFps = framesPerSecond;
+        this._videoKbps = kbps;
+        this._sendVideoStart();
         return true;
+    }
+
+    _sendVideoStart() {
+        const mv = this._monitorView;
+        if (mv) {
+            RFB.messages.videoStartRegion(this._sock, this._videoFps,
+                                          this._videoKbps, mv);
+        } else {
+            RFB.messages.videoStart(this._sock, this._videoFps,
+                                    this._videoKbps);
+        }
     }
 
     disableVideo() {
@@ -731,8 +748,9 @@ export default class RFB extends EventTargetMixin {
         this._closeVideo();
         if (this._rfbConnectionState === 'connected') {
             // Everything that changed meanwhile is missing from the screen
-            RFB.messages.fbUpdateRequest(this._sock, false, 0, 0,
-                                         this._fbWidth, this._fbHeight);
+            const r = this._updateRequestRect();
+            RFB.messages.fbUpdateRequest(this._sock, false,
+                                         r.x, r.y, r.w, r.h);
         }
     }
 
@@ -753,6 +771,92 @@ export default class RFB extends EventTargetMixin {
 
     get videoFrames() {
         return this._video ? this._video.frames : 0;
+    }
+
+    get monitors() { return this._monitors; }
+    get monitorView() { return this._monitorView; }
+
+    // Asks the server which monitors the desktop has
+    requestMonitors() {
+        if (this._rfbConnectionState !== 'connected' ||
+            !this._capabilities.monitors) {
+            return;
+        }
+        RFB.messages.monitorsRequest(this._sock);
+    }
+
+    // Shows only the given part of the desktop ({x, y, w, h}, normally a
+    // monitor from the list), or all of it with null. Returns false if it
+    // cannot be done.
+    viewMonitor(rect) {
+        if (this._rfbConnectionState !== 'connected') { return false; }
+        if (rect) {
+            const r = { x: rect.x, y: rect.y, w: rect.w, h: rect.h };
+            const ok = [r.x, r.y, r.w, r.h].every(Number.isInteger) &&
+                       this._capabilities.monitors && r.w > 0 && r.h > 0 &&
+                       r.x >= 0 && r.y >= 0 &&
+                       r.x + r.w <= this._fbWidth && r.y + r.h <= this._fbHeight;
+            if (!ok) { return false; }
+            const cur = this._monitorView;
+            if (cur && cur.x === r.x && cur.y === r.y &&
+                cur.w === r.w && cur.h === r.h) {
+                return true;
+            }
+            this._monitorView = r;
+        } else {
+            if (!this._monitorView) { return true; }
+            this._monitorView = null;
+            // Back to the whole screen first, then to what is configured
+            this._display.clipViewport = false;
+        }
+        this._updateClip();
+        this._updateScale();
+        this._saveExpectedClientSize();
+        if (this._video) {
+            // Only the new part is captured from now on
+            this._video.reset();
+            this._sendVideoStart();
+        } else {
+            // The rest of the screen has not been kept up to date
+            const q = this._updateRequestRect();
+            RFB.messages.fbUpdateRequest(this._sock, false, q.x, q.y, q.w, q.h);
+        }
+        this._updateContinuousUpdates();
+        this.dispatchEvent(new CustomEvent("monitorview",
+                                           { detail: { view: this._monitorView } }));
+        return true;
+    }
+
+    // What to ask the server for: the monitor shown, or everything
+    _updateRequestRect() {
+        const mv = this._monitorView;
+        return mv ? mv : { x: 0, y: 0, w: this._fbWidth, h: this._fbHeight };
+    }
+
+    _handleMonitorsMsg(operation) {
+        if (operation !== 1) {
+            return this._fail("Unexpected monitor operation " + operation);
+        }
+        if (this._sock.rQwait("monitor count", 1, 4)) { return false; }
+        const count = this._sock.rQpeek8();
+        if (this._sock.rQwait("monitor list", 1 + count * 32, 4)) { return false; }
+        this._sock.rQshift8();
+        const list = [];
+        for (let i = 0; i < count; i++) {
+            const x = this._sock.rQshift16();
+            const y = this._sock.rQshift16();
+            const w = this._sock.rQshift16();
+            const h = this._sock.rQshift16();
+            const bytes = this._sock.rQshiftBytes(24, false);
+            let end = bytes.indexOf(0);
+            if (end < 0) { end = bytes.length; }
+            const name = new TextDecoder().decode(bytes.slice(0, end));
+            list.push({ x: x, y: y, w: w, h: h, name: name });
+        }
+        this._monitors = list;
+        this.dispatchEvent(new CustomEvent("monitors",
+                                           { detail: { monitors: list } }));
+        return true;
     }
 
     _handleVideoMsg(operation) {
@@ -788,6 +892,10 @@ export default class RFB extends EventTargetMixin {
 
         if (subType === 79) {
             return this._handleVideoMsg(operation);
+        }
+
+        if (subType === 80) {
+            return this._handleMonitorsMsg(operation);
         }
 
         if (subType === 77 && operation === 0 &&
@@ -1051,6 +1159,13 @@ export default class RFB extends EventTargetMixin {
     // Update state of clipping in Display object, and make sure the
     // configured viewport matches the current screen size
     _updateClip() {
+        const mv = this._monitorView;
+        if (mv) {
+            // One monitor: shown at its own size, never moved
+            this._display.viewportShow(mv.x, mv.y, mv.w, mv.h);
+            this._setClippingViewport(false);
+            return;
+        }
         const curClip = this._display.clipViewport;
         let newClip = this._clipViewport;
 
@@ -2569,6 +2684,7 @@ export default class RFB extends EventTargetMixin {
         encs.push(encodings.pseudoEncodingNoVNCMicrophone);
         encs.push(encodings.pseudoEncodingNoVNCGamepad);
         encs.push(encodings.pseudoEncodingNoVNCVideo);
+        encs.push(encodings.pseudoEncodingNoVNCMonitors);
         encs.push(encodings.pseudoEncodingExtendedDesktopSize);
         encs.push(encodings.pseudoEncodingXvp);
         encs.push(encodings.pseudoEncodingFence);
@@ -2904,8 +3020,9 @@ export default class RFB extends EventTargetMixin {
                     // cursor shape changes, and costs next to nothing.
                     RFB.messages.fbUpdateRequest(this._sock, true, 0, 0, 1, 1);
                 } else if (ret && !this._enabledContinuousUpdates) {
-                    RFB.messages.fbUpdateRequest(this._sock, true, 0, 0,
-                                                 this._fbWidth, this._fbHeight);
+                    const r = this._updateRequestRect();
+                    RFB.messages.fbUpdateRequest(this._sock, true,
+                                                 r.x, r.y, r.w, r.h);
                 }
                 return ret;
 
@@ -3024,6 +3141,11 @@ export default class RFB extends EventTargetMixin {
 
             case encodings.pseudoEncodingNoVNCVideo:
                 this._setCapability("video", true);
+                return true;
+
+            case encodings.pseudoEncodingNoVNCMonitors:
+                this._setCapability("monitors", true);
+                this.requestMonitors();
                 return true;
 
             case encodings.pseudoEncodingQEMUAudio:
@@ -3350,14 +3472,25 @@ export default class RFB extends EventTargetMixin {
     _updateContinuousUpdates() {
         if (!this._enabledContinuousUpdates) { return; }
 
-        RFB.messages.enableContinuousUpdates(this._sock, true, 0, 0,
-                                             this._fbWidth, this._fbHeight);
+        const r = this._updateRequestRect();
+        RFB.messages.enableContinuousUpdates(this._sock, true,
+                                             r.x, r.y, r.w, r.h);
     }
 
     // Handle resize-messages from the server
     _resize(width, height) {
         this._fbWidth = width;
         this._fbHeight = height;
+
+        // The monitors may have changed with the size of the screen
+        const mv = this._monitorView;
+        if (mv && (mv.x + mv.w > width || mv.y + mv.h > height)) {
+            this._monitorView = null;
+            this._display.clipViewport = false;
+            this.dispatchEvent(new CustomEvent("monitorview",
+                                               { detail: { view: null } }));
+        }
+        this.requestMonitors();
 
         this._display.resize(this._fbWidth, this._fbHeight);
 
@@ -3642,6 +3775,26 @@ RFB.messages = {
         sock.sQpush16(0);
         sock.sQpush8(framesPerSecond);
         sock.sQpush32(kbps);
+        sock.flush();
+    },
+
+    videoStartRegion(sock, framesPerSecond, kbps, rect) {
+        sock.sQpush8(255);
+        sock.sQpush8(79);
+        sock.sQpush16(5);
+        sock.sQpush8(framesPerSecond);
+        sock.sQpush32(kbps);
+        sock.sQpush16(rect.x);
+        sock.sQpush16(rect.y);
+        sock.sQpush16(rect.w);
+        sock.sQpush16(rect.h);
+        sock.flush();
+    },
+
+    monitorsRequest(sock) {
+        sock.sQpush8(255);
+        sock.sQpush8(80);
+        sock.sQpush16(0);
         sock.flush();
     },
 

@@ -842,6 +842,18 @@ html {
 #noVNC_install_item {
   text-align: center;
 }
+#noVNC_monitors_list button {
+  width: 100%;
+  text-align: left;
+  margin: 2px 0;
+}
+#noVNC_monitors_list button[aria-pressed="true"] {
+  background: rgb(110, 132, 163);
+  font-weight: bold;
+}
+:root:not(.noVNC_connected) #noVNC_monitors_button {
+  display: none;
+}
 #noVNC_files {
   max-height: calc(100vh - 40px);
   overflow-y: auto;

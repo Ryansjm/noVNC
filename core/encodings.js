@@ -29,6 +29,7 @@ export const encodings = {
     pseudoEncodingNoVNCMicrophone: 0x6e564d31,
     pseudoEncodingNoVNCGamepad: 0x6e564d32,
     pseudoEncodingNoVNCVideo: 0x6e564d33,
+    pseudoEncodingNoVNCMonitors: 0x6e564d34,
     pseudoEncodingQEMULedEvent: -261,
     pseudoEncodingDesktopName: -307,
     pseudoEncodingExtendedDesktopSize: -308,

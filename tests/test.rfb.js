@@ -5293,6 +5293,25 @@ describe('RFB messages', function () {
             expect(sock).to.have.sent(new Uint8Array(expected));
         });
 
+        it('should send correct data for video and monitor messages', function () {
+            RFB.messages.videoStart(sock, 30, 4000);
+            expect(sock).to.have.sent(new Uint8Array(
+                [ 255, 79, 0, 0, 30, 0, 0, 0x0f, 0xa0 ]));
+
+            RFB.messages.videoStartRegion(sock, 20, 1500,
+                                          { x: 1920, y: 8, w: 1024, h: 768 });
+            expect(sock).to.have.sent(new Uint8Array(
+                [ 255, 79, 0, 5, 20, 0, 0, 0x05, 0xdc,
+                  0x07, 0x80, 0x00, 0x08, 0x04, 0x00, 0x03, 0x00 ]));
+
+            RFB.messages.videoAck(sock, 0x12345678);
+            expect(sock).to.have.sent(new Uint8Array(
+                [ 255, 79, 0, 4, 0x12, 0x34, 0x56, 0x78 ]));
+
+            RFB.messages.monitorsRequest(sock);
+            expect(sock).to.have.sent(new Uint8Array([ 255, 80, 0, 0 ]));
+        });
+
         it('should send correct data for pointer events', function () {
             RFB.messages.pointerEvent(sock, 12345, 54321, 0x2b);
             let expected =

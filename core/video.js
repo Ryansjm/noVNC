@@ -57,6 +57,12 @@ export default class VideoOverlay {
         style.height = c.offsetHeight + 'px';
     }
 
+    // The picture is about to change to another part of the screen
+    reset() {
+        this._needKey = true;
+        this._overlay.style.display = 'none';
+    }
+
     _fail(reason) {
         if (this._closed) { return; }
         Log.Warn("Video: " + reason);
