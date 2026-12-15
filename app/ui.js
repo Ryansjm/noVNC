@@ -426,6 +426,13 @@ const UI = {
     addFilesHandlers() {
         document.getElementById("noVNC_monitors_button")
             .addEventListener('click', UI.toggleMonitorsPanel);
+        document.getElementById("noVNC_vmon_match")
+            .addEventListener('click', UI.vmonMatchWindow);
+        document.getElementById("noVNC_vmon_preset")
+            .addEventListener('change', UI.vmonPreset);
+        document.getElementById("noVNC_vmon_remove")
+            .addEventListener('click', UI.vmonRemove);
+        window.addEventListener('resize', UI.vmonWindowResized);
         document.getElementById("noVNC_files_button")
             .addEventListener('click', UI.toggleFilesPanel);
         // The helper normally runs next to the noVNC web server
@@ -1331,14 +1338,104 @@ const UI = {
         const monitors = UI.rfb ? UI.rfb.monitors : [];
         const view = UI.rfb ? UI.rfb.monitorView : null;
         // The selected part is gone when the monitors were rearranged
-        if (view && !monitors.some(m => m.x === view.x && m.y === view.y &&
-                                        m.w === view.w && m.h === view.h)) {
+        const vm = UI.rfb ? UI.rfb.virtualMonitor.rect : null;
+        const isVirtual = vm && view && vm.x === view.x && vm.y === view.y &&
+                          vm.w === view.w && vm.h === view.h;
+        if (view && !isVirtual &&
+            !monitors.some(m => m.x === view.x && m.y === view.y &&
+                                m.w === view.w && m.h === view.h)) {
             UI.rfb.viewMonitor(null);
         }
-        document.getElementById('noVNC_monitors_button')
-            .classList.toggle("noVNC_hidden", monitors.length < 2);
-        if (monitors.length < 2) { UI.closeMonitorsPanel(); }
+        UI.updateMonitorsButton();
         UI.renderMonitors();
+    },
+
+    updateMonitorsButton() {
+        const monitors = UI.rfb ? UI.rfb.monitors : [];
+        const vm = UI.rfb ? UI.rfb.virtualMonitor : null;
+        const show = monitors.length >= 2 || (vm && vm.supported);
+        document.getElementById('noVNC_monitors_button')
+            .classList.toggle("noVNC_hidden", !show);
+        if (!show) { UI.closeMonitorsPanel(); }
+    },
+
+    // ===== This window as a monitor =====
+
+    vmonMode: null,         // "match", "fixed" or null
+    vmonTimer: null,
+
+    // The size of the part of the page that shows the desktop, in device
+    // pixels, so that the monitor can be shown without scaling
+    vmonWindowSize() {
+        const el = document.getElementById('noVNC_container');
+        const dpr = window.devicePixelRatio || 1;
+        const even = v => Math.max(320, Math.min(7680, Math.round(v) & ~1));
+        return [even(el.clientWidth * dpr), even(el.clientHeight * dpr)];
+    },
+
+    vmonMatchWindow() {
+        if (!UI.rfb) { return; }
+        const [w, h] = UI.vmonWindowSize();
+        UI.vmonMode = "match";
+        UI.vmonStatus(_("Creating monitor") + " " + w + "\u00d7" + h + "\u2026");
+        UI.rfb.createVirtualMonitor(w, h);
+    },
+
+    vmonPreset(e) {
+        const m = /^(\d+)x(\d+)$/.exec(e.target.value);
+        e.target.value = "";
+        if (!m || !UI.rfb) { return; }
+        UI.vmonMode = "fixed";
+        UI.vmonStatus(_("Creating monitor") + " " + m[1] + "\u00d7" + m[2] + "\u2026");
+        UI.rfb.createVirtualMonitor(parseInt(m[1], 10), parseInt(m[2], 10));
+    },
+
+    vmonRemove() {
+        UI.vmonMode = null;
+        if (UI.rfb) {
+            UI.rfb.viewMonitor(null);
+            UI.rfb.removeVirtualMonitor();
+        }
+    },
+
+    // Follow the size of the window while it is used as a monitor
+    vmonWindowResized() {
+        if (UI.vmonMode !== "match" || !UI.rfb ||
+            !UI.rfb.virtualMonitor.active) {
+            return;
+        }
+        clearTimeout(UI.vmonTimer);
+        UI.vmonTimer = setTimeout(() => {
+            const cur = UI.rfb && UI.rfb.virtualMonitor.rect;
+            if (!cur) { return; }
+            const [w, h] = UI.vmonWindowSize();
+            if (Math.abs(w - cur.w) >= 16 || Math.abs(h - cur.h) >= 16) {
+                UI.rfb.createVirtualMonitor(w, h);
+            }
+        }, 800);
+    },
+
+    vmonStatus(text) {
+        document.getElementById('noVNC_vmon_status').textContent = text;
+    },
+
+    virtualMonitorChanged(e) {
+        const vm = e.detail;
+        document.getElementById('noVNC_vmon')
+            .classList.toggle("noVNC_hidden", !vm.supported);
+        document.getElementById('noVNC_vmon_remove')
+            .classList.toggle("noVNC_hidden", !vm.active);
+        UI.updateMonitorsButton();
+        if (vm.error) {
+            UI.vmonMode = null;
+            UI.vmonStatus(vm.text);
+        } else if (vm.active && vm.rect) {
+            UI.vmonStatus(vm.rect.w + "\u00d7" + vm.rect.h + " \u2014 " + vm.text);
+        } else if (vm.busy) {
+            UI.vmonStatus(_("Another viewer is using the virtual monitor."));
+        } else {
+            UI.vmonStatus("");
+        }
     },
 
     renderMonitors() {
@@ -1538,6 +1635,11 @@ const UI = {
         UI.rfb.addEventListener("capabilities", UI.updateVideoButton);
         UI.rfb.addEventListener("monitors", UI.monitorsChanged);
         UI.rfb.addEventListener("monitorview", UI.renderMonitors);
+        UI.rfb.addEventListener("virtualmonitor", UI.virtualMonitorChanged);
+        UI.vmonMode = null;
+        UI.vmonStatus("");
+        document.getElementById('noVNC_vmon').classList.add("noVNC_hidden");
+        document.getElementById('noVNC_vmon_remove').classList.add("noVNC_hidden");
         document.getElementById('noVNC_monitors_button')
             .classList.add("noVNC_hidden");
         UI.closeMonitorsPanel();

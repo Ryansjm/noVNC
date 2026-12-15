@@ -189,6 +189,9 @@ export default class RFB extends EventTargetMixin {
         this._videoKbps = 4000;
         this._monitors = [];
         this._monitorView = null;       // {x, y, w, h} or null: everything
+        this._virtualMonitor = { supported: false, active: false, rect: null,
+                                 text: "", error: false };
+        this._pendingMonitorView = null;
         this._keyboard = null;          // Keyboard input handler object
         this._gestures = null;          // Gesture input handler object
         this._resizeObserver = null;    // Resize observer object
@@ -775,6 +778,30 @@ export default class RFB extends EventTargetMixin {
 
     get monitors() { return this._monitors; }
     get monitorView() { return this._monitorView; }
+    get virtualMonitor() { return this._virtualMonitor; }
+
+    // Asks the server for a virtual monitor of this size (the server adds it
+    // to the right of the real ones) for this window to be used as. The
+    // answer comes as a "virtualmonitor" event.
+    createVirtualMonitor(w, h) {
+        if (this._rfbConnectionState !== 'connected' ||
+            !this._virtualMonitor.supported ||
+            !Number.isInteger(w) || !Number.isInteger(h) ||
+            w < 1 || h < 1 || w > 0xffff || h > 0xffff) {
+            return false;
+        }
+        RFB.messages.virtualMonitorSet(this._sock, w, h);
+        return true;
+    }
+
+    removeVirtualMonitor() {
+        if (this._rfbConnectionState !== 'connected' ||
+            !this._virtualMonitor.supported) {
+            return false;
+        }
+        RFB.messages.virtualMonitorRemove(this._sock);
+        return true;
+    }
 
     // Asks the server which monitors the desktop has
     requestMonitors() {
@@ -833,7 +860,45 @@ export default class RFB extends EventTargetMixin {
         return mv ? mv : { x: 0, y: 0, w: this._fbWidth, h: this._fbHeight };
     }
 
+    _handleVirtualMonitorStatus() {
+        if (this._sock.rQwait("virtual monitor status", 10, 4)) { return false; }
+        const head = this._sock.rQpeekBytes(10, false);
+        const textLength = head[9];
+        if (this._sock.rQwait("virtual monitor status", 10 + textLength, 4)) {
+            return false;
+        }
+        const flags = this._sock.rQshift8();
+        const x = this._sock.rQshift16();
+        const y = this._sock.rQshift16();
+        const w = this._sock.rQshift16();
+        const h = this._sock.rQshift16();
+        this._sock.rQshift8();
+        const text = new TextDecoder().decode(
+            this._sock.rQshiftBytes(textLength, false));
+        this._virtualMonitor = {
+            supported: (flags & 1) !== 0,
+            active: (flags & 2) !== 0,
+            rect: (flags & 2) !== 0 ? { x: x, y: y, w: w, h: h } : null,
+            busy: (flags & 4) !== 0,
+            error: (flags & 8) !== 0,
+            text: text,
+        };
+        // The screen may not have grown on our side yet: then the monitor
+        // is shown as soon as it has
+        this._pendingMonitorView = null;
+        if (this._virtualMonitor.rect &&
+            !this.viewMonitor(this._virtualMonitor.rect)) {
+            this._pendingMonitorView = this._virtualMonitor.rect;
+        }
+        this.dispatchEvent(new CustomEvent("virtualmonitor",
+                                           { detail: this._virtualMonitor }));
+        return true;
+    }
+
     _handleMonitorsMsg(operation) {
+        if (operation === 4) {
+            return this._handleVirtualMonitorStatus();
+        }
         if (operation !== 1) {
             return this._fail("Unexpected monitor operation " + operation);
         }
@@ -3146,6 +3211,7 @@ export default class RFB extends EventTargetMixin {
             case encodings.pseudoEncodingNoVNCMonitors:
                 this._setCapability("monitors", true);
                 this.requestMonitors();
+                RFB.messages.virtualMonitorQuery(this._sock);
                 return true;
 
             case encodings.pseudoEncodingQEMUAudio:
@@ -3498,6 +3564,13 @@ export default class RFB extends EventTargetMixin {
         this._updateClip();
         this._updateScale();
 
+        const pending = this._pendingMonitorView;
+        if (pending && pending.x + pending.w <= width &&
+            pending.y + pending.h <= height) {
+            this._pendingMonitorView = null;
+            this.viewMonitor(pending);
+        }
+
         this._updateContinuousUpdates();
 
         // Keep this size until browser client size changes
@@ -3795,6 +3868,29 @@ RFB.messages = {
         sock.sQpush8(255);
         sock.sQpush8(80);
         sock.sQpush16(0);
+        sock.flush();
+    },
+
+    virtualMonitorQuery(sock) {
+        sock.sQpush8(255);
+        sock.sQpush8(80);
+        sock.sQpush16(4);
+        sock.flush();
+    },
+
+    virtualMonitorSet(sock, w, h) {
+        sock.sQpush8(255);
+        sock.sQpush8(80);
+        sock.sQpush16(5);
+        sock.sQpush16(w);
+        sock.sQpush16(h);
+        sock.flush();
+    },
+
+    virtualMonitorRemove(sock) {
+        sock.sQpush8(255);
+        sock.sQpush8(80);
+        sock.sQpush16(6);
         sock.flush();
     },
 

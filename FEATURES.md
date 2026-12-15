@@ -6,6 +6,7 @@
 | Microphone (browser to desktop), HTTPS or localhost only | x11vnc `novnc-features` with `-novnc_mic` |
 | Game controllers (standard layout) as virtual gamepads, Linux servers | x11vnc `novnc-features` with `-novnc_gamepad` and write access to `/dev/uinput` |
 | H.264 video mode (much less bandwidth for video and animation), Chrome/Edge/Safari-class browsers with WebCodecs, HTTPS or localhost | x11vnc `novnc-features` with `-novnc_video`, plus `ffmpeg` with libx264 and x11grab |
+| Use the window as an extra monitor: a virtual screen added to the desktop at the size of the noVNC window or a preset | x11vnc `novnc-features` with `-novnc_vmonitor` |
 | Monitor switching: view one monitor of a multi-monitor desktop, or all | x11vnc `novnc-features` (no flag needed); RandR monitors or Xinerama |
 | File upload and download, including dropping files onto the desktop | the helper, `utils/file_server.py` |
 | Paste as typing (sends text as key presses, for apps that block paste) | nothing; any VNC server |
@@ -27,6 +28,8 @@ it is on. Mouse, keyboard and cursor shape keep working. It costs the server
 constant CPU while on and about one frame of extra delay. It is refused with
 `-scale`, `-clip`, `-id`/`-sid`, `-blackout`, `-unixpw` and `-threads`, and
 at most 4 clients can use it at once.
+
+**This window as a monitor**: with an x11vnc started with `-novnc_vmonitor`, the Monitors panel offers "Use this window as a monitor": Match window (follows the window size) or a preset size, and Remove. See the x11vnc FEATURES.md for how the monitor is made.
 
 **Monitors**: when the desktop has several monitors, a Monitors button lists them
 ("All monitors" or one). A single monitor is shown at its own size, or scaled

@@ -5310,6 +5310,16 @@ describe('RFB messages', function () {
 
             RFB.messages.monitorsRequest(sock);
             expect(sock).to.have.sent(new Uint8Array([ 255, 80, 0, 0 ]));
+
+            RFB.messages.virtualMonitorQuery(sock);
+            expect(sock).to.have.sent(new Uint8Array([ 255, 80, 0, 4 ]));
+
+            RFB.messages.virtualMonitorSet(sock, 1920, 1080);
+            expect(sock).to.have.sent(new Uint8Array(
+                [ 255, 80, 0, 5, 0x07, 0x80, 0x04, 0x38 ]));
+
+            RFB.messages.virtualMonitorRemove(sock);
+            expect(sock).to.have.sent(new Uint8Array([ 255, 80, 0, 6 ]));
         });
 
         it('should send correct data for pointer events', function () {

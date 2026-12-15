@@ -842,6 +842,24 @@ html {
 #noVNC_install_item {
   text-align: center;
 }
+#noVNC_vmon.noVNC_hidden,
+#noVNC_vmon_remove.noVNC_hidden {
+  display: none;
+}
+#noVNC_vmon {
+  margin-top: 8px;
+  border-top: 1px solid rgba(128, 128, 128, 0.4);
+  padding-top: 6px;
+}
+#noVNC_vmon .noVNC_subheading {
+  font-weight: bold;
+  margin-bottom: 4px;
+}
+#noVNC_vmon_status {
+  max-width: 300px;
+  overflow-wrap: anywhere;
+  font-size: 90%;
+}
 #noVNC_monitors_list button {
   width: 100%;
   text-align: left;

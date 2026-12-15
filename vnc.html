@@ -212,6 +212,21 @@
                     <img alt="" src="app/images/monitors.svg"> Monitors
                 </div>
                 <ul id="noVNC_monitors_list"></ul>
+                <div id="noVNC_vmon" class="noVNC_hidden">
+                    <div class="noVNC_subheading">Use this window as a monitor</div>
+                    <div class="noVNC_type_row">
+                        <button type="button" id="noVNC_vmon_match">Match window</button>
+                        <select id="noVNC_vmon_preset" aria-label="Monitor size">
+                            <option value="">Size&hellip;</option>
+                            <option value="1280x720">1280&times;720</option>
+                            <option value="1920x1080">1920&times;1080</option>
+                            <option value="2560x1440">2560&times;1440</option>
+                            <option value="3840x2160">3840&times;2160</option>
+                        </select>
+                        <button type="button" id="noVNC_vmon_remove" class="noVNC_hidden">Remove</button>
+                    </div>
+                    <div id="noVNC_vmon_status"></div>
+                </div>
             </div>
             </div>
 
