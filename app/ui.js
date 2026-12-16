@@ -22,6 +22,7 @@ import * as WebUtil from "./webutil.js";
 import { initFiles } from "./files.js";
 import { initTyping } from "./typing.js";
 import { startStats, stopStats } from "./stats.js";
+import Vault from "./vault.js";
 
 const PAGE_TITLE = "noVNC";
 
@@ -52,6 +53,12 @@ const UI = {
     inhibitReconnect: true,
     reconnectCallback: null,
     reconnectPassword: null,
+
+    vault: null,            // saved passwords, see app/vault.js
+    serverId: "",
+    pendingSave: null,      // {id, password} saved once the login worked
+    usedSaved: false,
+    savedTried: false,
 
     wakeLockManager: new WakeLockManager(),
 
@@ -379,6 +386,31 @@ const UI = {
     },
 
     addConnectionControlHandlers() {
+        try {
+            UI.vault = Vault.supported ? new Vault(window.localStorage) : null;
+        } catch (e) {
+            UI.vault = null;    // storage is not available
+        }
+        document.getElementById("noVNC_remember")
+            .addEventListener('change', () => {
+                if (UI.vaultAvailable()) { UI.vaultLayout(); }
+            });
+        document.getElementById("noVNC_vault_use")
+            .addEventListener('click', UI.vaultUseSaved);
+        document.getElementById("noVNC_vault_pass")
+            .addEventListener('keydown', (e) => {
+                const use = document.getElementById("noVNC_vault_use");
+                if (e.key === "Enter" && !use.classList.contains("noVNC_hidden")) {
+                    e.preventDefault();
+                    UI.vaultUseSaved();
+                }
+            });
+        document.getElementById("noVNC_vault_forget")
+            .addEventListener('click', UI.vaultForgetServer);
+        document.getElementById("noVNC_vault_forget_all")
+            .addEventListener('click', UI.vaultForgetAll);
+        document.getElementById("noVNC_vault_lock")
+            .addEventListener('click', UI.vaultLock);
         document.getElementById("noVNC_disconnect_button")
             .addEventListener('click', UI.disconnect);
         document.getElementById("noVNC_connect_button")
@@ -1070,6 +1102,7 @@ const UI = {
         UI.updateSetting('logging');
         UI.updateSetting('reconnect');
         UI.updateSetting('reconnect_delay');
+        UI.vaultSettingsUpdate();
 
         document.getElementById('noVNC_settings')
             .classList.add("noVNC_open");
@@ -1560,6 +1593,10 @@ const UI = {
         const port = UI.getSetting('port');
         const path = UI.getSetting('path');
 
+        UI.serverId = UI.currentServerId();
+        UI.savedTried = false;
+        UI.usedSaved = false;
+
         if (typeof password === 'undefined') {
             password = UI.getSetting('password');
             UI.reconnectPassword = password;
@@ -1709,6 +1746,8 @@ const UI = {
         }
         UI.showStatus(msg);
         UI.updateVisualState('connected');
+        UI.usedSaved = false;
+        UI.vaultSavePending();
 
         UI.updateBeforeUnload();
 
@@ -1770,6 +1809,13 @@ const UI = {
             msg = _("New connection has been rejected");
         }
         UI.showStatus(msg, 'error');
+        UI.pendingSave = null;
+        if (UI.usedSaved && UI.vaultAvailable()) {
+            // The saved password does not work any more
+            UI.vault.forget(UI.serverId);
+            UI.usedSaved = false;
+            UI.showStatus(msg + " " + _("(the saved password was removed)"), 'error');
+        }
     },
 
     handleBeforeUnload(e) {
@@ -1852,24 +1898,202 @@ const UI = {
 
         Log.Warn("Server asked for credentials");
         UI.showStatus(_("Credentials are required"), "warning");
+        UI.vaultPrepare(e.detail.types.indexOf("password") !== -1);
     },
 
-    setCredentials(e) {
+    async setCredentials(e) {
         // Prevent actually submitting the form
         e.preventDefault();
 
-        let inputElemUsername = document.getElementById('noVNC_username_input');
+        const inputElemUsername = document.getElementById('noVNC_username_input');
         const username = inputElemUsername.value;
 
-        let inputElemPassword = document.getElementById('noVNC_password_input');
+        const inputElemPassword = document.getElementById('noVNC_password_input');
         const password = inputElemPassword.value;
+
+        if (UI.vaultWanted() && password !== "") {
+            if (!await UI.vaultUnlockForSave()) {
+                return;     // the reason is shown in the dialog
+            }
+            UI.pendingSave = { id: UI.serverId, password: password };
+        } else {
+            UI.pendingSave = null;
+        }
+
         // Clear the input after reading the password
         inputElemPassword.value = "";
 
         UI.rfb.sendCredentials({ username: username, password: password });
         UI.reconnectPassword = password;
+        UI.vaultClearFields();
+        UI.hideStatus();
         document.getElementById('noVNC_credentials_dlg')
             .classList.remove('noVNC_open');
+    },
+
+    // ----- saved passwords -----
+
+    currentServerId() {
+        const host = UI.getSetting('host') || window.location.hostname;
+        const port = UI.getSetting('port') || window.location.port;
+        const path = UI.getSetting('path');
+        return host + ":" + port + "/" + path;
+    },
+
+    vaultAvailable() {
+        return UI.vault !== null && Vault.supported;
+    },
+
+    vaultWanted() {
+        return UI.vaultAvailable() &&
+            !document.getElementById('noVNC_vault_block')
+                .classList.contains('noVNC_hidden') &&
+            document.getElementById('noVNC_remember').checked;
+    },
+
+    vaultMsg(text) {
+        document.getElementById('noVNC_vault_msg').textContent = text;
+    },
+
+    vaultClearFields() {
+        document.getElementById('noVNC_vault_pass').value = "";
+        document.getElementById('noVNC_vault_pass2').value = "";
+        UI.vaultMsg("");
+    },
+
+    // Shows or hides the pieces of the dialog that are needed
+    vaultLayout() {
+        const v = UI.vault;
+        const show = (id, on) => document.getElementById(id)
+            .classList.toggle('noVNC_hidden', !on);
+        const saved = v.has(UI.serverId);
+        const remember = document.getElementById('noVNC_remember').checked;
+        show('noVNC_vault_saved', saved);
+        show('noVNC_vault_use', saved && !v.unlocked);
+        show('noVNC_vault_pass_block',
+             !v.unlocked && (remember || saved));
+        show('noVNC_vault_pass2_block', !v.unlocked && !v.exists && remember);
+    },
+
+    async vaultPrepare(askedForPassword) {
+        const block = document.getElementById('noVNC_vault_block');
+        if (!askedForPassword || !UI.vaultAvailable()) {
+            block.classList.add('noVNC_hidden');
+            return;
+        }
+        UI.vaultMsg("");
+        document.getElementById('noVNC_remember').checked = false;
+        block.classList.remove('noVNC_hidden');
+        if (UI.vault.unlocked && UI.vault.has(UI.serverId) && !UI.savedTried) {
+            UI.savedTried = true;
+            const saved = await UI.vault.load(UI.serverId);
+            if (saved !== null) {
+                UI.sendSaved(saved);
+                return;
+            }
+        }
+        UI.vaultLayout();
+    },
+
+    sendSaved(password) {
+        const name = document.getElementById('noVNC_username_input').value;
+        UI.usedSaved = true;
+        UI.rfb.sendCredentials({ username: name, password: password });
+        UI.reconnectPassword = password;
+        UI.vaultClearFields();
+        document.getElementById('noVNC_credentials_dlg')
+            .classList.remove('noVNC_open');
+        UI.hideStatus();
+        UI.showStatus(_("Using the saved password"));
+    },
+
+    async vaultUseSaved() {
+        const pass = document.getElementById('noVNC_vault_pass').value;
+        if (!await UI.vault.unlock(pass)) {
+            UI.vaultMsg(_("Wrong passphrase"));
+            return;
+        }
+        const saved = await UI.vault.load(UI.serverId);
+        if (saved === null) {
+            UI.vaultMsg(_("The saved password could not be read"));
+            UI.vaultLayout();
+            return;
+        }
+        UI.savedTried = true;
+        UI.sendSaved(saved);
+    },
+
+    // Makes sure the vault can be written to: creates it or unlocks it with
+    // the passphrase typed in the dialog. false (and a message) if that failed.
+    async vaultUnlockForSave() {
+        const v = UI.vault;
+        if (v.unlocked) { return true; }
+        const pass = document.getElementById('noVNC_vault_pass').value;
+        if (v.exists) {
+            if (!await v.unlock(pass)) {
+                UI.vaultMsg(_("Wrong passphrase"));
+                return false;
+            }
+            return true;
+        }
+        const pass2 = document.getElementById('noVNC_vault_pass2').value;
+        if (pass.length < 6) {
+            UI.vaultMsg(_("Use a passphrase of at least 6 characters"));
+            return false;
+        }
+        if (pass !== pass2) {
+            UI.vaultMsg(_("The two passphrases are different"));
+            return false;
+        }
+        await v.create(pass);
+        return true;
+    },
+
+    async vaultSavePending() {
+        const p = UI.pendingSave;
+        UI.pendingSave = null;
+        if (!p || !UI.vaultAvailable() || !UI.vault.unlocked) { return; }
+        try {
+            await UI.vault.save(p.id, p.password);
+            UI.showStatus(_("Password saved (encrypted)"));
+        } catch (err) {
+            Log.Warn("Could not save the password: " + err);
+        }
+        UI.vaultSettingsUpdate();
+    },
+
+    vaultSettingsUpdate() {
+        const item = document.getElementById('noVNC_vault_settings');
+        if (!UI.vaultAvailable()) {
+            item.classList.add('noVNC_hidden');
+            return;
+        }
+        item.classList.remove('noVNC_hidden');
+        const id = UI.currentServerId();
+        const n = UI.vault.ids().length;
+        document.getElementById('noVNC_vault_settings_status').textContent =
+            n + " " + _("saved") + (UI.vault.has(id) ? " (" + _("this server: yes") + ")" : "") +
+            (UI.vault.exists ? (UI.vault.unlocked ? " \u2014 " + _("unlocked") : " \u2014 " + _("locked")) : "");
+        document.getElementById('noVNC_vault_forget').disabled = !UI.vault.has(id);
+        document.getElementById('noVNC_vault_forget_all').disabled = !UI.vault.exists;
+        document.getElementById('noVNC_vault_lock').disabled = !UI.vault.unlocked;
+    },
+
+    vaultForgetServer() {
+        UI.vault.forget(UI.currentServerId());
+        UI.vaultSettingsUpdate();
+    },
+
+    vaultForgetAll() {
+        if (window.confirm(_("Forget all saved passwords?"))) {
+            UI.vault.clear();
+            UI.vaultSettingsUpdate();
+        }
+    },
+
+    vaultLock() {
+        UI.vault.lock();
+        UI.vaultSettingsUpdate();
     },
 
 /* ------^-------

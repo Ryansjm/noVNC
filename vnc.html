@@ -397,6 +397,14 @@
                                 <input id="noVNC_install" type="button" value="Install as an app">
                             </li>
                             <li><hr></li>
+                            <li id="noVNC_vault_settings" class="noVNC_hidden">
+                                <div class="noVNC_subheading">Saved passwords</div>
+                                <div id="noVNC_vault_settings_status"></div>
+                                <input id="noVNC_vault_forget" type="button" value="Forget this server">
+                                <input id="noVNC_vault_forget_all" type="button" value="Forget all">
+                                <input id="noVNC_vault_lock" type="button" value="Lock now">
+                            </li>
+                            <li><hr></li>
                             <li>
                                 <label>
                                     <input id="noVNC_setting_reconnect" type="checkbox"
@@ -545,6 +553,24 @@
         <div id="noVNC_password_block">
             <label for="noVNC_password_input">Password:</label>
             <input id="noVNC_password_input" type="password">
+        </div>
+        <div id="noVNC_vault_block" class="noVNC_hidden">
+            <div id="noVNC_vault_saved" class="noVNC_hidden">A password is saved for this server.</div>
+            <label id="noVNC_remember_label">
+                <input id="noVNC_remember" type="checkbox" class="toggle">
+                Remember this password (encrypted)
+            </label>
+            <div id="noVNC_vault_pass_block" class="noVNC_hidden">
+                <label for="noVNC_vault_pass">Master passphrase:</label>
+                <input id="noVNC_vault_pass" type="password" autocomplete="off">
+                <div id="noVNC_vault_pass2_block" class="noVNC_hidden">
+                    <label for="noVNC_vault_pass2">Repeat passphrase:</label>
+                    <input id="noVNC_vault_pass2" type="password" autocomplete="off">
+                    <div class="noVNC_small">You type it once per browser session to use saved passwords. It cannot be recovered.</div>
+                </div>
+            </div>
+            <input id="noVNC_vault_use" type="button" class="noVNC_hidden" value="Use saved password">
+            <div id="noVNC_vault_msg" role="status"></div>
         </div>
         <div class="button_row">
             <input id="noVNC_credentials_button" type="submit" value="Send credentials">

@@ -1224,3 +1224,29 @@ html {
         font-size: 90px;
     }
 }
+
+/* Saved passwords */
+#noVNC_vault_block {
+  margin-top: 8px;
+}
+#noVNC_vault_block .noVNC_hidden,
+#noVNC_vault_settings.noVNC_hidden {
+  display: none;
+}
+#noVNC_vault_block label,
+#noVNC_vault_block input[type=password] {
+  display: block;
+  margin-top: 4px;
+}
+#noVNC_vault_block .noVNC_small {
+  font-size: 80%;
+  max-width: 260px;
+}
+#noVNC_vault_msg {
+  min-height: 1.2em;
+  margin-top: 4px;
+  font-size: 90%;
+}
+#noVNC_vault_settings .noVNC_subheading {
+  font-weight: bold;
+}

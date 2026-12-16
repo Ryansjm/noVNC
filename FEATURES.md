@@ -6,6 +6,7 @@
 | Microphone (browser to desktop), HTTPS or localhost only | x11vnc `novnc-features` with `-novnc_mic` |
 | Game controllers (standard layout) as virtual gamepads, Linux servers | x11vnc `novnc-features` with `-novnc_gamepad` and write access to `/dev/uinput` |
 | H.264 video mode (much less bandwidth for video and animation), Chrome/Edge/Safari-class browsers with WebCodecs, HTTPS or localhost | x11vnc `novnc-features` with `-novnc_video`, plus `ffmpeg` with libx264 and x11grab |
+| Saved passwords: tick "Remember this password" in the password dialog; stored in the browser, encrypted with a master passphrase | noVNC only (browser Web Crypto; needs HTTPS or localhost) |
 | Use the window as an extra monitor: a virtual screen added to the desktop at the size of the noVNC window or a preset | x11vnc `novnc-features` with `-novnc_vmonitor` |
 | Monitor switching: view one monitor of a multi-monitor desktop, or all | x11vnc `novnc-features` (no flag needed); RandR monitors or Xinerama |
 | File upload and download, including dropping files onto the desktop | the helper, `utils/file_server.py` |
@@ -28,6 +29,8 @@ it is on. Mouse, keyboard and cursor shape keep working. It costs the server
 constant CPU while on and about one frame of extra delay. It is refused with
 `-scale`, `-clip`, `-id`/`-sid`, `-blackout`, `-unixpw` and `-threads`, and
 at most 4 clients can use it at once.
+
+**Saved passwords**: in the password dialog, "Remember this password (encrypted)" keeps the password in this browser for this server (host, port and path). The first time you choose a master passphrase (at least 6 characters; it cannot be recovered). Passwords are encrypted with AES-GCM using a key made from the passphrase (PBKDF2-SHA256, 600000 rounds) and kept in localStorage; the passphrase and key are never stored, the key is only in memory until the page is closed. When a password is saved, the dialog asks for the passphrase once per page load ("Use saved password") and later connects in that session need nothing. A password is only saved after the login worked, and a saved password the server rejects is deleted. Settings has "Saved passwords" with Forget this server, Forget all and Lock now. It needs a secure context (HTTPS or localhost) because it uses Web Crypto; elsewhere the option is not shown. Limits: the server names are stored readable; anyone who can run code in this page's origin (a browser extension with access, an XSS hole) could read it while it is unlocked; a weak passphrase can be guessed offline.
 
 **This window as a monitor**: with an x11vnc started with `-novnc_vmonitor`, the Monitors panel offers "Use this window as a monitor": Match window (follows the window size) or a preset size, and Remove. See the x11vnc FEATURES.md for how the monitor is made.
 
